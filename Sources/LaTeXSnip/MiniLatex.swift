@@ -11,7 +11,27 @@ public indirect enum LatexNode: Equatable {
     case sqrt(LatexNode)
     case script(LatexNode, sup: LatexNode?, sub: LatexNode?)
     case matrix([[LatexNode]])
+    /// \mathbf, \mathrm, \mathcal, \mathit, \text …
+    case style(LatexStyle, LatexNode)
+    /// \hat, \bar, \tilde, \vec, \dot, \overline
+    case accent(LatexAccent, LatexNode)
     case unknown(String)
+}
+
+public enum LatexStyle: Equatable {
+    case bold
+    case roman
+    case italic
+    case script
+}
+
+public enum LatexAccent: Equatable {
+    case hat
+    case bar
+    case tilde
+    case vec
+    case dot
+    case overline
 }
 
 public struct LatexParseResult: Equatable {
@@ -52,6 +72,41 @@ public enum MiniLatex {
     ]
 
     static let operatorCommands: Set<String> = ["int", "iint", "oint", "sum", "prod"]
+
+    /// ASCII -> Mathematical Script codepoints (what \mathcal usually means).
+    static func scriptVariant(_ text: String) -> String {
+        var output = ""
+        for scalar in text.unicodeScalars {
+            output.unicodeScalars.append(scriptScalar(scalar))
+        }
+        return output
+    }
+
+    private static func scriptScalar(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
+        let value = scalar.value
+        // rarer letters live in the letterlike symbols block
+        switch value {
+        case 0x42: return "\u{212C}"   // B
+        case 0x45: return "\u{2130}"   // E
+        case 0x46: return "\u{2131}"   // F
+        case 0x48: return "\u{210B}"   // H
+        case 0x49: return "\u{2110}"   // I
+        case 0x4C: return "\u{2112}"   // L
+        case 0x4D: return "\u{2133}"   // M
+        case 0x52: return "\u{211B}"   // R
+        default: break
+        }
+        if (0x41...0x5A).contains(value) {          // A-Z
+            return Unicode.Scalar(0x1D49C + (value - 0x41)) ?? scalar
+        }
+        if (0x61...0x7A).contains(value) {          // a-z
+            if value == 0x65 { return "\u{212F}" }   // e
+            if value == 0x67 { return "\u{210A}" }   // g
+            if value == 0x6F { return "\u{2134}" }   // o
+            return Unicode.Scalar(0x1D4B6 + (value - 0x61)) ?? scalar
+        }
+        return scalar
+    }
 
     public static func parse(_ source: String) -> LatexParseResult {
         var parser = Parser(source: source)
@@ -226,7 +281,27 @@ public enum MiniLatex {
                     if peek() == "]" { index += 1 }
                 }
                 return .sqrt(parseArgument())
-            case "text", "mathrm", "mathbf", "mathit", "operatorname", "operatorname*":
+            case "mathbf", "boldsymbol", "bm":
+                return .style(.bold, parseArgument())
+            case "mathcal", "mathscr":
+                return .style(.script, parseArgument())
+            case "mathit":
+                return .style(.italic, parseArgument())
+            case "text", "mathrm", "operatorname", "operatorname*", "textnormal":
+                return .style(.roman, parseArgument())
+            case "hat", "widehat":
+                return .accent(.hat, parseArgument())
+            case "bar":
+                return .accent(.bar, parseArgument())
+            case "tilde", "widetilde":
+                return .accent(.tilde, parseArgument())
+            case "vec":
+                return .accent(.vec, parseArgument())
+            case "dot":
+                return .accent(.dot, parseArgument())
+            case "overline":
+                return .accent(.overline, parseArgument())
+            case "underline", "boxed", "displaystyle", "textstyle", "limits", "nolimits":
                 return parseArgument()
             case "left":
                 let open = parseDelimiter()

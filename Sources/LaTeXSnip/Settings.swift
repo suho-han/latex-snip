@@ -62,6 +62,13 @@ public enum RecognizerBackend: String, CaseIterable {
 public final class SettingsStore {
     public static let shared = SettingsStore()
 
+    /// Per-run overrides used by the CLI: they must never touch the saved
+    /// settings of the running app.
+    public enum Overrides {
+        public static var prompt: String?
+        public static var backend: RecognizerBackend?
+    }
+
     private enum Key {
         static let backend = "backend"
         static let codexPath = "codexPath"
@@ -110,7 +117,11 @@ public final class SettingsStore {
     }
 
     public var backend: RecognizerBackend {
-        get { RecognizerBackend(rawValue: defaults.string(forKey: Key.backend) ?? "") ?? RecognizerBackend.defaultBackend }
+        get {
+            if let override = Overrides.backend { return override }
+            return RecognizerBackend(rawValue: defaults.string(forKey: Key.backend) ?? "")
+                ?? RecognizerBackend.defaultBackend
+        }
         set { defaults.set(newValue.rawValue, forKey: Key.backend) }
     }
 
@@ -135,7 +146,7 @@ public final class SettingsStore {
     }
 
     public var prompt: String {
-        get { defaults.string(forKey: Key.prompt) ?? SettingsStore.defaultPrompt }
+        get { Overrides.prompt ?? defaults.string(forKey: Key.prompt) ?? SettingsStore.defaultPrompt }
         set { defaults.set(newValue, forKey: Key.prompt) }
     }
 

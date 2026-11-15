@@ -58,11 +58,11 @@ if arguments.contains("--version") {
 }
 
 if let backendName = value(for: "--backend", in: arguments), let backend = RecognizerBackend(rawValue: backendName) {
-    settings.backend = backend
+    SettingsStore.Overrides.backend = backend
 }
 
 if let prompt = value(for: "--prompt", in: arguments) {
-    settings.prompt = prompt
+    SettingsStore.Overrides.prompt = prompt
 }
 
 if arguments.contains("--permission") {
@@ -110,6 +110,15 @@ if arguments.contains("--demo-ui") {
         exit(0)
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        if let path = value(for: "--snapshot", in: arguments),
+           let view = bar.contentView,
+           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+                printOut("snapshot: \(path) \(rep.pixelsWide)x\(rep.pixelsHigh) alpha=\(rep.hasAlpha)")
+            }
+        }
         bar.hide()
         let preview = PreviewPanel()
         preview.show(latex: latex, near: rect, on: screen, autoHideAfter: 2.5)

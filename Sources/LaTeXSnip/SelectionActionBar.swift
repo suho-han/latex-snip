@@ -32,6 +32,9 @@ public final class SelectionActionBar {
         Log.shared.write("actionbar: shown at \(Int(origin.x)),\(Int(origin.y))")
     }
 
+    /// The bar's content view, used by --demo-ui to snapshot the layout.
+    var contentView: NSView? { panel?.contentView }
+
     public func hide() {
         panel?.orderOut(nil)
         handler = nil
@@ -49,27 +52,25 @@ public final class SelectionActionBar {
         let panel = ActionBarWindow()
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
 
-        let container = NSVisualEffectView()
-        container.material = .hudWindow
-        container.blendingMode = .behindWindow
-        container.state = .active
+        // No outer block: the three buttons stand on their own, the window
+        // around them stays fully transparent.
+        let container = NSView()
         container.wantsLayer = true
-        container.layer?.cornerRadius = 12
-        container.layer?.masksToBounds = true
-        container.layer?.borderWidth = 1
-        container.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        container.layer?.backgroundColor = NSColor.clear.cgColor
+        // Keep the buttons legible over any wallpaper: dark bezels, white labels.
+        container.appearance = NSAppearance(named: .darkAqua)
 
-        let proceed = pill("✅ Proceed", tint: .systemGreen)
+        let proceed = pill("✅ Proceed")
         proceed.keyEquivalent = "\r"
         proceed.target = self
         proceed.action = #selector(proceedTapped)
 
-        let retake = pill("🔄 Retake", tint: .systemBlue)
+        let retake = pill("🔄 Retake")
         retake.keyEquivalent = "r"
         retake.target = self
         retake.action = #selector(retakeTapped)
 
-        let cancel = pill("❌ Cancel", tint: .systemRed)
+        let cancel = pill("❌ Cancel")
         cancel.keyEquivalent = "\u{1b}"
         cancel.target = self
         cancel.action = #selector(cancelTapped)
@@ -77,7 +78,7 @@ public final class SelectionActionBar {
         let stack = NSStackView(views: [proceed, retake, cancel])
         stack.orientation = .horizontal
         stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        stack.edgeInsets = NSEdgeInsets(top: 4, left: 3, bottom: 4, right: 3)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         container.addSubview(stack)
@@ -93,11 +94,14 @@ public final class SelectionActionBar {
         return panel
     }
 
-    private func pill(_ title: String, tint: NSColor) -> NSButton {
+    private func pill(_ title: String) -> NSButton {
         let button = NSButton(title: title, target: nil, action: nil)
         button.bezelStyle = .rounded
-        button.font = .systemFont(ofSize: 13, weight: .medium)
-        button.contentTintColor = tint
+        button.attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ])
+        button.contentTintColor = .white
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }

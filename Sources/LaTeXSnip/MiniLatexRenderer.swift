@@ -18,10 +18,10 @@ public enum MiniLatexRenderer {
                               maxWidth: CGFloat = 1200,
                               scale: CGFloat = 2) -> Output {
         let parsed = MiniLatex.parse(latex)
-        var laid = layout(parsed.root, size: baseSize)
+        var laid = layout(parsed.root, size: baseSize, style: .plain)
         if laid.size.width > maxWidth {
             let factor = maxWidth / laid.size.width
-            laid = layout(parsed.root, size: baseSize * factor)
+            laid = layout(parsed.root, size: baseSize * factor, style: .plain)
         }
 
         let padding: CGFloat = baseSize * 0.45
@@ -52,6 +52,14 @@ public enum MiniLatexRenderer {
 
     // MARK: - Layout primitives
 
+    static let ink = CGColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1)
+
+    struct TextStyle: Equatable {
+        var bold = false
+        var script = false
+        static let plain = TextStyle()
+    }
+
     struct Laid {
         var width: CGFloat
         var ascent: CGFloat
@@ -74,19 +82,29 @@ public enum MiniLatexRenderer {
         CTFontCreateWithName(mathFontName as CFString, size, nil)
     }
 
-    static func attributed(_ text: String, size: CGFloat, color: CGColor) -> NSAttributedString {
-        let attributes: [NSAttributedString.Key: Any] = [
+    static func attributed(_ text: String, size: CGFloat, color: CGColor, style: TextStyle = .plain) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [
             kCTFontAttributeName as NSAttributedString.Key: font(size: size),
             kCTForegroundColorAttributeName as NSAttributedString.Key: color,
         ]
+        if style.bold {
+            // STIX ships a single weight, so emulate \mathbf with fill+stroke.
+            attributes[kCTStrokeWidthAttributeName as NSAttributedString.Key] = -2.2
+            attributes[kCTStrokeColorAttributeName as NSAttributedString.Key] = color
+        }
         return NSAttributedString(string: text, attributes: attributes)
     }
 
-    static func glyphBox(_ text: String, size: CGFloat, color: CGColor = CGColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1)) -> Laid {
+    static func glyphBox(_ text: String,
+                         size: CGFloat,
+                         color: CGColor = MiniLatexRenderer.ink,
+                         style: TextStyle = .plain) -> Laid {
+        var text = text
+        if style.script { text = MiniLatex.scriptVariant(text) }
         guard !text.isEmpty else {
             return Laid(width: 0, ascent: 0, descent: 0, draw: { _, _ in })
         }
-        let line = CTLineCreateWithAttributedString(attributed(text, size: size, color: color))
+        let line = CTLineCreateWithAttributedString(attributed(text, size: size, color: color, style: style))
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
@@ -98,22 +116,22 @@ public enum MiniLatexRenderer {
         }
     }
 
-    static func layout(_ node: LatexNode, size: CGFloat) -> Laid {
+    static func layout(_ node: LatexNode, size: CGFloat, style: TextStyle = .plain) -> Laid {
         switch node {
         case .glyphs(let text):
             let trimmed = text.replacingOccurrences(of: "\u{2003}", with: " ")
-            return glyphBox(trimmed, size: size)
+            return glyphBox(trimmed, size: size, style: style)
 
         case .space(let amount):
             return Laid(width: amount, ascent: 0, descent: 0, draw: { _, _ in })
 
         case .row(let nodes):
-            let boxes = nodes.map { layout($0, size: size) }
+            let boxes = nodes.map { layout($0, size: size, style: style) }
             return rowLayout(boxes, spacing: size * 0.02)
 
         case .frac(let numerator, let denominator):
-            let num = layout(numerator, size: size * 0.92)
-            let den = layout(denominator, size: size * 0.92)
+            let num = layout(numerator, size: size * 0.92, style: style)
+            let den = layout(denominator, size: size * 0.92, style: style)
             let barThickness = max(1, size * 0.055)
             let gap = size * 0.16
             let width = max(num.width, den.width) + size * 0.24
@@ -133,7 +151,7 @@ public enum MiniLatexRenderer {
             }
 
         case .sqrt(let body):
-            let inner = layout(body, size: size)
+            let inner = layout(body, size: size, style: style)
             let radical = glyphBox("\u{221A}", size: size * 1.05)
             let overline: CGFloat = max(1, size * 0.05)
             let width = radical.width * 0.85 + inner.width + size * 0.12
@@ -152,10 +170,10 @@ public enum MiniLatexRenderer {
             }
 
         case .script(let base, let sup, let sub):
-            let baseBox = layout(base, size: size)
+            let baseBox = layout(base, size: size, style: style)
             let scriptSize = size * 0.68
-            let supBox = sup.map { layout($0, size: scriptSize) }
-            let subBox = sub.map { layout($0, size: scriptSize) }
+            let supBox = sup.map { layout($0, size: scriptSize, style: style) }
+            let subBox = sub.map { layout($0, size: scriptSize, style: style) }
             let supRise = size * 0.42
             let subDrop = size * 0.24
             let scriptWidth = max(supBox?.width ?? 0, subBox?.width ?? 0)
@@ -179,7 +197,7 @@ public enum MiniLatexRenderer {
         case .matrix(let rows):
             let cellGap = size * 0.55
             let rowGap = size * 0.62
-            let laidRows: [[Laid]] = rows.map { $0.map { layout($0, size: size * 0.95) } }
+            let laidRows: [[Laid]] = rows.map { $0.map { layout($0, size: size * 0.95, style: style) } }
             let columnCount = laidRows.map { $0.count }.max() ?? 0
             guard columnCount > 0 else { return glyphBox("", size: size) }
 
@@ -220,10 +238,77 @@ public enum MiniLatexRenderer {
                 }
             }
 
+        case .style(let kind, let body):
+            var inner = style
+            switch kind {
+            case .bold:
+                inner.bold = true
+            case .script:
+                inner.script = true
+            case .roman:
+                inner.script = false
+            case .italic:
+                break
+            }
+            return layout(body, size: size, style: inner)
+
+        case .accent(let kind, let body):
+            let inner = layout(body, size: size, style: style)
+            let lift = size * 0.02
+            if kind == .overline {
+                let thickness = max(1, size * 0.05)
+                let width = inner.width
+                return Laid(width: width, ascent: inner.ascent + lift + thickness, descent: inner.descent) { context, origin in
+                    inner.draw(context, origin)
+                    context.saveGState()
+                    context.setFillColor(MiniLatexRenderer.ink)
+                    context.fill(CGRect(x: origin.x,
+                                        y: origin.y + inner.size.height + lift,
+                                        width: width,
+                                        height: thickness))
+                    context.restoreGState()
+                }
+            }
+            let markSize = size * (kind == .vec ? 0.7 : 0.82)
+            let mark = glyphBox(Self.accentMark(kind), size: markSize, style: style)
+            let ink = inkBounds(Self.accentMark(kind), size: markSize)
+            let width = max(inner.width, mark.width)
+            // sit the accent ink just above the body, ignoring the font's padding
+            let gap = size * 0.04
+            let markY = inner.size.height + gap - ink.minY - mark.descent
+            let top = markY + mark.descent + max(ink.maxY, 0)
+            return Laid(width: width, ascent: top, descent: inner.descent) { context, origin in
+                inner.draw(context, origin)
+                mark.draw(context, CGPoint(x: origin.x + (width - mark.width) / 2, y: origin.y + markY))
+            }
+
         case .unknown(let name):
             let box = glyphBox("\u{FFFD}" + name, size: size * 0.8,
-                               color: CGColor(red: 0.78, green: 0.22, blue: 0.18, alpha: 1))
+                               color: CGColor(red: 0.78, green: 0.22, blue: 0.18, alpha: 1),
+                               style: style)
             return box
+        }
+    }
+
+    /// Ink box of a single glyph relative to its baseline (y up).
+    static func inkBounds(_ text: String, size: CGFloat) -> CGRect {
+        let line = CTLineCreateWithAttributedString(attributed(text, size: size, color: ink))
+        guard let context = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8,
+                                      bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return .zero
+        }
+        return CTLineGetImageBounds(line, context)
+    }
+
+    static func accentMark(_ kind: LatexAccent) -> String {
+        switch kind {
+        case .hat: return "\u{02C6}"
+        case .bar: return "\u{00AF}"
+        case .tilde: return "\u{02DC}"
+        case .dot: return "\u{02D9}"
+        case .vec: return "\u{2192}"
+        case .overline: return ""
         }
     }
 

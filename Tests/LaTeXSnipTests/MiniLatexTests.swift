@@ -57,7 +57,7 @@ final class MiniLatexTests: XCTestCase {
 
     func testTextCommandKeepsText() {
         let parsed = MiniLatex.parse("\\text{max}")
-        XCTAssertEqual(parsed.root, .glyphs("max"))
+        XCTAssertEqual(parsed.root, .style(.roman, .glyphs("max")))
     }
 
     func testRendererProducesImage() {
@@ -66,6 +66,39 @@ final class MiniLatexTests: XCTestCase {
         XCTAssertNotNil(image, "renderer returned no image")
         if let image {
             XCTAssertGreaterThan(image.width, 20)
+            XCTAssertGreaterThan(image.height, 20)
+        }
+    }
+
+    func testMathcalMapsToScriptLetters() {
+        XCTAssertEqual(MiniLatex.scriptVariant("ABceg"), "\u{1D49C}\u{212C}\u{1D4B8}\u{212F}\u{210A}")
+        XCTAssertEqual(MiniLatex.parse("\\mathcal{A}").root, .style(.script, .glyphs("A")))
+    }
+
+    func testAccentsParse() {
+        XCTAssertEqual(MiniLatex.parse("\\hat{x}").root, .accent(.hat, .glyphs("x")))
+        XCTAssertEqual(MiniLatex.parse("\\tilde{y}").root, .accent(.tilde, .glyphs("y")))
+        XCTAssertEqual(MiniLatex.parse("\\overline{AB}").root, .accent(.overline, .glyphs("AB")))
+        XCTAssertEqual(MiniLatex.parse("\\hat{\\mathbf{P}}_{i}").root,
+                       .script(.accent(.hat, .style(.bold, .glyphs("P"))), sup: nil, sub: .glyphs("i")))
+    }
+
+    func testTextAndMathrmKeepTheirBody() {
+        XCTAssertEqual(MiniLatex.parse("\\mathrm{pos}").root, .style(.roman, .glyphs("pos")))
+        XCTAssertEqual(MiniLatex.parse("\\mathbf{G}").root, .style(.bold, .glyphs("G")))
+    }
+
+    /// The formula from a real capture: everything here must render, not fall
+    /// back to the red "unknown command" marker.
+    func testRealWorldFormulaHasNoUnknownCommands() {
+        let latex = "\\mathbf { P } _ { i } ^ { \\{ \\mathrm { p o s } \\} } , \\mathbf { B } _ { i } ^ { \\{ \\mathrm { p o s } \\} } , "
+            + "\\mathbf { P } _ { i } ^ { \\{ \\mathrm { n e g } \\} } = \\mathcal { A } _ { i } ( \\hat { \\mathbf { P } } _ { i } , \\mathbf { G } ) ,"
+        let output = MiniLatexRenderer.render(latex)
+        XCTAssertTrue(output.unknownCommands.isEmpty, "\(output.unknownCommands)")
+        let image = try? XCTUnwrap(output.image)
+        XCTAssertNotNil(image)
+        if let image {
+            XCTAssertGreaterThan(image.width, 200)
             XCTAssertGreaterThan(image.height, 20)
         }
     }
