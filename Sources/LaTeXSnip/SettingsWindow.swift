@@ -21,7 +21,6 @@ final class SettingsViewController: NSViewController {
     private let settings = SettingsStore.shared
 
     private let backendPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let samplePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let codexPathField = NSTextField()
     private let modelField = NSTextField()
     private let baseURLField = NSTextField()
@@ -63,11 +62,6 @@ final class SettingsViewController: NSViewController {
         backendPopup.addItems(withTitles: RecognizerBackend.allCases.map { $0.title })
         backendPopup.target = self
         backendPopup.action = #selector(backendChanged)
-
-        samplePopup.addItems(withTitles: ["1회 (빠름)", "2회", "3회 (정확도 우선)", "5회 (느림)"])
-        samplePopup.target = self
-        samplePopup.action = #selector(sampleCountChanged)
-        samplePopup.toolTip = "같은 이미지를 여러 번 인식해 다수결로 합칩니다. 모델이 흔들리는 입력에서만 효과가 있고 시간은 횟수만큼 늘어납니다."
 
         codexPathField.placeholderString = "/opt/homebrew/bin/codex"
         modelField.placeholderString = "gpt-4.1-mini"
@@ -127,7 +121,6 @@ final class SettingsViewController: NSViewController {
 
         let stack = NSStackView(views: [
             row("인식 엔진", backendPopup),
-            row("샘플 수", samplePopup),
             row("codex 경로", codexPathField),
             row("모델", modelField),
             row("Base URL", baseURLField),
@@ -152,8 +145,6 @@ final class SettingsViewController: NSViewController {
 
     private func loadValues() {
         backendPopup.selectItem(at: RecognizerBackend.allCases.firstIndex(of: settings.backend) ?? 0)
-        let counts = [1, 2, 3, 5]
-        samplePopup.selectItem(at: counts.firstIndex(of: settings.sampleCount) ?? 0)
         codexPathField.stringValue = settings.codexPath
         modelField.stringValue = settings.openAIModel
         baseURLField.stringValue = settings.openAIBaseURL
@@ -177,13 +168,6 @@ final class SettingsViewController: NSViewController {
         modelField.isEnabled = backend == .openai
         baseURLField.isEnabled = backend == .openai
         apiKeyField.isEnabled = backend == .openai
-    }
-
-    @objc private func sampleCountChanged() {
-        let counts = [1, 2, 3, 5]
-        let index = samplePopup.indexOfSelectedItem
-        let value = index >= 0 && index < counts.count ? counts[index] : 1
-        SettingsStore.shared.sampleCount = value
     }
 
     @objc private func backendChanged() { updateFieldStates() }

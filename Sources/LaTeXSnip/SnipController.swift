@@ -130,9 +130,7 @@ public final class SnipController {
         Task { @MainActor in
             let started = Date()
             do {
-                let latex = try await SnipPipeline.recognize(png: png,
-                                                             recognizer: recognizer,
-                                                             samples: SettingsStore.shared.sampleCount)
+                let latex = try await SnipPipeline.recognize(png: png, recognizer: recognizer)
                 let copied = Clipboard.copy(latex)
                 SettingsStore.shared.remember(latex)
                 self.lastLatex = latex
