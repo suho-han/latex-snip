@@ -32,7 +32,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --recognize <png>    이미지 파일을 LaTeX로 변환해 표준출력 (--copy 로 클립보드 복사)
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
   LaTeXSnip --backend <name>     codex | openai | vision (일회성 override)
-  LaTeXSnip --prompt <text>      인식 프롬프트 override
+  LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
   LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
   LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
   LaTeXSnip --version
