@@ -4,8 +4,12 @@ import Foundation
 /// pulls the factor that follows a square root inside `\sqrt{...}`.
 ///
 /// The fix uses a second reading of the radicand region only (see
-/// `RadicalDetector`). Everything here is pure string work so the rules are
-/// testable: rewrite only when the extra text is a clean suffix, never guess.
+/// `RadicalDetector`). The two readings do not have to agree character by
+/// character — the second one is a tight crop and picks up accent noise,
+/// wrapper parentheses and neighbouring punctuation — so the decision is made
+/// on the **boundary**: which images belong under the bar. Everything here is
+/// pure string work so the rules are testable: rewrite only when the extra text
+/// is a clean suffix, never guess.
 public enum RadicalFixer {
 
     public struct Outcome: Equatable {
@@ -13,6 +17,8 @@ public enum RadicalFixer {
         public let applied: Bool
         public let note: String?
     }
+
+    // MARK: - entry point
 
     public static func apply(latex: String, radicand: String) -> Outcome {
         let reading = stripPunctuation(stripBarWrapper(radicand))
@@ -29,41 +35,153 @@ public enum RadicalFixer {
         }
         let argument = arguments[0]
 
-        let normalizedArgument = normalize(argument)
-        let normalizedReading = normalize(reading)
-        if normalizedArgument == normalizedReading {
+        if isSameRadicand(argument, reading) {
             return Outcome(latex: latex, applied: false, note: nil)
-        }
-        // the crop can pick up the neighbour's punctuation; that is not a
-        // disagreement about the radicand
-        if normalizedReading.hasPrefix(normalizedArgument),
-           normalizedReading.dropFirst(normalizedArgument.count).allSatisfy({ ":;,.".contains($0) }) {
-            return Outcome(latex: latex, applied: false, note: nil)
-        }
-        guard normalizedArgument.hasPrefix(normalizedReading),
-              normalizedArgument.count > normalizedReading.count,
-              normalizedReading.count >= 2 else {
-            return Outcome(latex: latex,
-                           applied: false,
-                           note: "근호 범위를 확인하세요 — 자동 교정하지 못했습니다")
         }
 
-        // the part after the radicand, compared in normalised form so brace and
-        // spacing differences between the two readings do not matter
-        let remainder = String(normalizedArgument.dropFirst(normalizedReading.count))
-        guard !remainder.isEmpty else {
-            return Outcome(latex: latex, applied: false, note: nil)
+        // the tight crop sometimes wraps the whole body in parentheses, or
+        // appends the neighbour's punctuation
+        var candidates = [reading]
+        let unwrapped = stripOuterParens(reading)
+        if unwrapped != reading { candidates.append(unwrapped) }
+
+        for candidate in candidates {
+            if let cut = boundary(in: argument, matching: candidate) {
+                let fixed = rewriting(latex, span: spans[0],
+                                      radicand: cut.inside, remainder: cut.outside)
+                return Outcome(latex: fixed,
+                               applied: fixed != latex,
+                               note: "근호 범위를 원본에서 다시 읽어 교정했습니다")
+            }
         }
-        guard remainder.count <= max(3, normalizedReading.count * 2) else {
-            return Outcome(latex: latex,
-                           applied: false,
-                           note: "근호 범위를 확인하세요 — 자동 교정하지 못했습니다")
-        }
-        let fixed = rewriting(latex, span: spans[0], reading: reading, remainder: remainder)
-        return Outcome(latex: fixed,
-                       applied: fixed != latex,
-                       note: "근호 범위를 원본에서 다시 읽어 교정했습니다")
+        return Outcome(latex: latex,
+                       applied: false,
+                       note: "근호 범위를 확인하세요 — 자동 교정하지 못했습니다")
     }
+
+    // MARK: - boundary decision
+
+    struct Split {
+        let inside: String      // radicand as the first reading spelled it
+        let outside: String     // the part that belongs after the root
+    }
+
+    /// Returns how to cut the first reading's radicand argument when the second
+    /// reading says the body ends earlier, or nil when that is not clear.
+    static func boundary(in argument: String, matching reading: String) -> Split? {
+        let argumentAtoms = comparableAtoms(argument)
+        let readingAtoms = comparableAtoms(reading)
+        guard readingAtoms.count >= 2, argumentAtoms.count > readingAtoms.count else { return nil }
+
+        var matched = 0
+        while matched < readingAtoms.count,
+              matched < argumentAtoms.count,
+              argumentAtoms[matched].text == readingAtoms[matched].text {
+            matched += 1
+        }
+        guard matched == readingAtoms.count else { return nil }
+
+        let remaining = argumentAtoms.count - matched
+        // never let a short misreading truncate the formula: what stays outside
+        // the root may not be much longer than what goes inside
+        guard remaining >= 1, remaining <= max(3, readingAtoms.count * 2) else { return nil }
+
+        var cut = argumentAtoms[matched].start
+        let characters = Array(argument)
+        var depth = 0
+        for index in 0..<cut {
+            if characters[index] == "{" { depth += 1 }
+            if characters[index] == "}" { depth -= 1 }
+        }
+        // close the groups the radicand opened before the cut lands
+        while depth > 0, cut < characters.count {
+            if characters[cut].isWhitespace { cut += 1; continue }
+            if characters[cut] == "}" { depth -= 1; cut += 1; continue }
+            return nil      // the cut would land inside a group: do not guess
+        }
+        while cut < characters.count, characters[cut].isWhitespace { cut += 1 }
+
+        let inside = String(characters[0..<cut]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let outside = String(characters[cut...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !inside.isEmpty, !outside.isEmpty else { return nil }
+        return Split(inside: inside, outside: outside)
+    }
+
+    /// Do both readings describe the same radicand? Accents, accents' placement
+    /// noise, braces, spacing and overline/bar spelling are all forgiven.
+    static func isSameRadicand(_ argument: String, _ reading: String) -> Bool {
+        let left = comparableAtoms(argument).map(\.text)
+        let right = comparableAtoms(reading).map(\.text)
+        return left == right
+    }
+
+    struct Atom {
+        let text: String
+        let start: Int          // index in the raw argument's Character array
+    }
+
+    /// Atoms that matter for the boundary: far more forgiving than the raw text.
+    /// Accent commands are dropped (they decorate, they do not delimit), braces
+    /// are dropped (grouping only) and spacing commands vanish with the spaces.
+    static func comparableAtoms(_ text: String) -> [Atom] {
+        let characters = Array(text)
+        var atoms: [Atom] = []
+        var index = 0
+        while index < characters.count {
+            let character = characters[index]
+            if character.isWhitespace || character == "{" || character == "}" {
+                index += 1
+                continue
+            }
+            if character == "\\" {
+                var probe = index + 1
+                var name = ""
+                while probe < characters.count, characters[probe].isLetter {
+                    name.append(characters[probe])
+                    probe += 1
+                }
+                let end = name.isEmpty ? min(index + 2, characters.count) : probe
+                let text = String(characters[index..<end])
+                if !ignoredCommands.contains(text) {
+                    atoms.append(Atom(text: text, start: index))
+                }
+                index = end
+                continue
+            }
+            atoms.append(Atom(text: String(character), start: index))
+            index += 1
+        }
+        return atoms
+    }
+
+    static let ignoredCommands: Set<String> = [
+        // accents: they sit on top of a glyph, they do not mark a boundary
+        "\\bar", "\\overline", "\\hat", "\\widehat", "\\tilde", "\\widetilde",
+        "\\ddot", "\\dot", "\\vec", "\\acute", "\\grave", "\\check", "\\breve",
+        // spacing
+        "\\,", "\\;", "\\:", "\\!", "\\ ", "\\quad", "\\qquad"
+    ]
+
+    /// "((a))" → "(a)": the tight crop likes to add a wrapper pair.
+    static func stripOuterParens(_ text: String) -> String {
+        var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        while body.hasPrefix("("), body.hasSuffix(")") {
+            var depth = 0
+            var closesEarly = false
+            for (offset, character) in body.enumerated() {
+                if character == "(" { depth += 1 }
+                if character == ")" {
+                    depth -= 1
+                    if depth == 0, offset != body.count - 1 { closesEarly = true; break }
+                }
+            }
+            guard !closesEarly, depth == 0 else { return body }
+            body = String(body.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+        }
+        return body
+    }
+
+    // MARK: - string helpers
 
     /// Neighbouring punctuation ends up in the crop; it is not part of the body.
     static func stripPunctuation(_ text: String) -> String {
@@ -215,10 +333,11 @@ public enum RadicalFixer {
         return current
     }
 
-    /// Rebuilds the formula with the radicand replaced and the rest appended.
+    /// Puts the corrected radicand back into the formula, keeping every other
+    /// character of the first reading as it was.
     static func rewriting(_ latex: String,
                           span: SqrtSpan,
-                          reading: String,
+                          radicand: String,
                           remainder: String) -> String {
         let characters = Array(latex)
         guard span.open < characters.count, span.close < characters.count, span.close > span.open else {
@@ -227,7 +346,7 @@ public enum RadicalFixer {
         var head = String(characters[0..<span.open])
         while head.hasSuffix(" ") { head.removeLast() }
         let tail = span.close + 1 < characters.count ? String(characters[(span.close + 1)...]) : ""
-        return head + "{" + reading + "}" + remainder + tail
+        return head + "{" + radicand + "}" + remainder + tail
     }
 
 }

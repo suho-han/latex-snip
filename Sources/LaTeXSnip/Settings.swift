@@ -67,6 +67,7 @@ public final class SettingsStore {
     public enum Overrides {
         public static var prompt: String?
         public static var backend: RecognizerBackend?
+        public static var radicalFix: Bool?
     }
 
     private enum Key {
@@ -80,6 +81,7 @@ public final class SettingsStore {
         static let hotKeyModifiers = "hotKeyModifiers"
         static let history = "history"
         static let expandMargin = "expandMargin"
+        static let radicalFix = "radicalFix"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -143,6 +145,12 @@ public final class SettingsStore {
     public var openAIKey: String {
         get { defaults.string(forKey: Key.openAIKey) ?? "" }
         set { defaults.set(newValue, forKey: Key.openAIKey) }
+    }
+
+    /// Re-read the band under a square-root bar to pin down its extent.
+    public var radicalFix: Bool {
+        get { Overrides.radicalFix ?? (defaults.object(forKey: Key.radicalFix) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Key.radicalFix) }
     }
 
     public var prompt: String {

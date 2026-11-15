@@ -8,7 +8,7 @@ final class RadicalFixerTests: XCTestCase {
         let latex = "N ( x _ { t } ; \\sqrt { 1 - \\beta _ { t } x _ { t - 1 } } , \\beta _ { t } )"
         let outcome = RadicalFixer.apply(latex: latex, radicand: "\\overline{1 - \\beta _ { t }}")
         XCTAssertTrue(outcome.applied)
-        XCTAssertTrue(outcome.latex.contains("\\sqrt{1 - \\beta _ { t }}x_{t-1}"), outcome.latex)
+        XCTAssertTrue(outcome.latex.contains("\\sqrt{1 - \\beta _ { t }}x _ { t - 1 }"), outcome.latex)
         XCTAssertEqual(outcome.note, "근호 범위를 원본에서 다시 읽어 교정했습니다")
     }
 
@@ -125,5 +125,49 @@ final class RadicalDetectorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(rect.minX, CGFloat(bar.x0) - 4)
         XCTAssertLessThanOrEqual(rect.maxX, CGFloat(bar.x1) + 4)
         XCTAssertGreaterThan(rect.height, 5)
+    }
+
+    // MARK: - the second reading is a tight crop: tolerate its noise
+
+    func testAccentNoiseInTheCropIsNotADisagreement() {
+        // the crop catches the overline as a stray accent
+        let latex = "\\sqrt { \\bar { \\alpha } _ { t } } x _ { 0 }"
+        let outcome = RadicalFixer.apply(latex: latex, radicand: "\\bar { \\ddot { \\alpha } } _ { t }")
+        XCTAssertFalse(outcome.applied, outcome.latex)
+        XCTAssertEqual(outcome.latex, latex)
+        XCTAssertNil(outcome.note)
+    }
+
+    func testWrapperParenthesesFromTheCropAreDropped() {
+        let latex = "\\sqrt { ( x _ { 1 } - \\mu _ { 1 } ) ^ { 2 } + ( x _ { 2 } - \\mu _ { 2 } ) ^ { 2 } w }"
+        let outcome = RadicalFixer.apply(latex: latex, radicand: "((x_1-\\mu_1)^2+(x_2-\\mu_2)^2)")
+        XCTAssertTrue(outcome.applied, outcome.latex)
+        XCTAssertTrue(outcome.latex.hasSuffix("}w"), outcome.latex)
+    }
+
+    func testBoundarySurvivesSwallowedSubscripts() {
+        // first reading groups the subscript inside the bar: \\bar{{\\alpha_t}}
+        let latex = "\\sqrt { 1 - \\bar { { \\alpha _ { t } } } x _ { t } }"
+        let outcome = RadicalFixer.apply(latex: latex, radicand: "1-\\bar{\\alpha}_t")
+        XCTAssertTrue(outcome.applied, outcome.latex)
+        XCTAssertTrue(outcome.latex.contains("x _ { t }"), outcome.latex)
+        XCTAssertFalse(outcome.latex.contains("} x _ { t } }"), outcome.latex)
+    }
+
+    func testKeepsTheFirstReadingSpellingOfTheRadicand() {
+        let latex = "\\sqrt { 1 - \\beta _ { t } x _ { t - 1 } }"
+        let outcome = RadicalFixer.apply(latex: latex, radicand: "1-\\beta_t")
+        XCTAssertEqual(outcome.latex, "\\sqrt{1 - \\beta _ { t }}x _ { t - 1 }")
+    }
+
+    func testRefusesToCutInsideAGroup() {
+        let outcome = RadicalFixer.apply(latex: "\\sqrt{a{b}}", radicand: "a")
+        XCTAssertFalse(outcome.applied)
+        XCTAssertEqual(outcome.latex, "\\sqrt{a{b}}")
+    }
+
+    func testAtomsIgnoreBracesAccentsAndSpacing() {
+        XCTAssertEqual(RadicalFixer.comparableAtoms("\\overline{ \\alpha } _ { t }").map(\.text),
+                       RadicalFixer.comparableAtoms("\\ddot{\\alpha}_t").map(\.text))
     }
 }

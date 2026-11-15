@@ -32,6 +32,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --recognize <png>    이미지 파일을 LaTeX로 변환해 표준출력 (--copy 로 클립보드 복사)
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
   LaTeXSnip --backend <name>     codex | openai | vision (일회성 override)
+  LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
   LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
   LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
@@ -63,6 +64,10 @@ if let backendName = value(for: "--backend", in: arguments), let backend = Recog
 
 if let prompt = value(for: "--prompt", in: arguments) {
     SettingsStore.Overrides.prompt = prompt
+}
+
+if arguments.contains("--no-fix") {
+    SettingsStore.Overrides.radicalFix = false
 }
 
 if arguments.contains("--permission") {
@@ -173,6 +178,9 @@ if let path = value(for: "--recognize", in: arguments) {
     case .success(let transcription):
         let latex = transcription.latex
         if let note = transcription.note { printErr("[latexsnip] note=\(note)") }
+        if transcription.raw != transcription.latex {
+            printErr("[latexsnip] raw=\(transcription.raw)")
+        }
         printOut(latex)
         if arguments.contains("--copy") {
             let copied = Clipboard.copy(latex)

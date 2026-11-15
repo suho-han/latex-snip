@@ -48,6 +48,8 @@ public enum SnipPipeline {
     public struct Transcription {
         public let latex: String
         public let note: String?
+        /// what the recogniser produced before the radical extent was corrected
+        public let raw: String
     }
 
     /// Recognises the crop and, when the image shows a single square root,
@@ -58,24 +60,30 @@ public enum SnipPipeline {
                                   image: CGImage,
                                   recognizer: LatexRecognizing) async throws -> Transcription {
         let latex = try await recognize(png: png, recognizer: recognizer)
+        guard SettingsStore.shared.radicalFix else { return Transcription(latex: latex, note: nil, raw: latex) }
         guard latex.contains("\\sqrt") else {
-            return Transcription(latex: latex, note: nil)
+            return Transcription(latex: latex, note: nil, raw: latex)
         }
         let bars = RadicalDetector.bars(in: image)
-        guard !bars.isEmpty else { return Transcription(latex: latex, note: nil) }
+        guard !bars.isEmpty else {
+            Log.shared.write("radical: no bar found, skipping automatic fix")
+            return Transcription(latex: latex, note: nil, raw: latex)
+        }
         guard bars.count == 1 else {
             Log.shared.write("radical: \(bars.count) bars detected, skipping automatic fix")
             return Transcription(latex: latex,
-                                 note: "근호가 여러 개라 범위를 자동 교정하지 않았습니다")
+                                 note: "근호가 여러 개라 범위를 자동 교정하지 않았습니다",
+                                 raw: latex)
         }
         guard let rect = RadicalDetector.radicandRect(for: bars[0], in: image),
               let crop = image.cropping(to: rect),
               let cropPNG = try? ImageTools.png(crop),
               let reading = try? await recognizer.recognize(png: cropPNG) else {
-            return Transcription(latex: latex, note: nil)
+            Log.shared.write("radical: radicand crop failed, skipping automatic fix")
+            return Transcription(latex: latex, note: nil, raw: latex)
         }
         let outcome = RadicalFixer.apply(latex: latex, radicand: reading)
         Log.shared.write("radical: bar=\(bars[0].x0)...\(bars[0].x1) radicand=\(reading) applied=\(outcome.applied)")
-        return Transcription(latex: outcome.latex, note: outcome.note)
+        return Transcription(latex: outcome.latex, note: outcome.note, raw: latex)
     }
 }
