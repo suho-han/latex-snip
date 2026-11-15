@@ -1,0 +1,24 @@
+cask "latexsnip" do
+  version "__VERSION__"
+  sha256 "__SHA__"
+
+  url "https://github.com/suho-han/latex-snip/releases/download/v__VERSION__/LaTeXSnip-__VERSION__.zip"
+  name "LaTeXSnip"
+  desc "Snip a formula from the screen and copy its LaTeX to the clipboard"
+  homepage "https://github.com/suho-han/latex-snip"
+
+  app "LaTeXSnip.app"
+
+  zap trash: [
+    "~/Library/Preferences/LaTeXSnip.settings.plist",
+    "~/Library/Logs/LaTeXSnip.log",
+    "~/Library/Caches/dev.suhohan.LaTeXSnip",
+  ]
+
+  caveats <<~EOS
+    First run: allow LaTeXSnip under System Settings > Privacy & Security >
+    Screen & System Audio Recording, then relaunch the app.
+    The app is ad-hoc signed (no Developer ID); Homebrew installs carry no
+    quarantine attribute, so Gatekeeper does not block it.
+  EOS
+end

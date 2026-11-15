@@ -1,0 +1,242 @@
+import AppKit
+import CoreGraphics
+
+/// Two-click rectangle selection drawn on top of a frozen screenshot.
+///
+/// Interaction: first click anchors one corner, the rubber band follows the
+/// pointer, the second click confirms. Escape cancels. A press-drag-release
+/// also works, for people who expect the classic screenshot gesture.
+public final class SelectionOverlayController {
+
+    public struct Outcome {
+        public let image: CGImage
+        public let selectionInPoints: CGRect
+        public let screenFrame: CGRect
+    }
+
+    private var windows: [SelectionWindow] = []
+    private var completion: ((Outcome?) -> Void)?
+    private var finished = false
+
+    public init() {}
+
+    public func begin(captures: [CGDirectDisplayID: CGImage], completion: @escaping (Outcome?) -> Void) {
+        self.completion = completion
+        finished = false
+
+        for screen in NSScreen.screens {
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { continue }
+            let displayID = CGDirectDisplayID(number.uint32Value)
+            guard let image = captures[displayID] else { continue }
+
+            let window = SelectionWindow(screen: screen)
+            let view = SelectionView(image: image, viewSize: screen.frame.size)
+            view.onFinish = { [weak self] rect in
+                self?.finish(Outcome(image: image, selectionInPoints: rect, screenFrame: screen.frame))
+            }
+            view.onCancel = { [weak self] in self?.finish(nil) }
+            window.contentView = view
+            window.setFrame(screen.frame, display: true)
+            windows.append(window)
+        }
+
+        guard !windows.isEmpty else {
+            finish(nil)
+            return
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        for window in windows {
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(window.contentView)
+        }
+        Log.shared.write("overlay: opened \(windows.count) selection window(s)")
+    }
+
+    private func finish(_ outcome: Outcome?) {
+        guard !finished else { return }
+        finished = true
+        for window in windows {
+            window.orderOut(nil)
+        }
+        windows.removeAll()
+        let block = completion
+        completion = nil
+        block?(outcome)
+    }
+}
+
+final class SelectionWindow: NSWindow {
+    init(screen: NSScreen) {
+        super.init(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        level = .screenSaver
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        ignoresMouseEvents = false
+        acceptsMouseMovedEvents = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+final class SelectionView: NSView {
+    var onFinish: ((CGRect) -> Void)?
+    var onCancel: (() -> Void)?
+
+    private let image: CGImage
+    private let viewSize: CGSize
+    private var anchor: CGPoint?
+    private var cursor: CGPoint = .zero
+    private var trackingArea: NSTrackingArea?
+    private var dragOrigin: CGPoint?
+
+    init(image: CGImage, viewSize: CGSize) {
+        self.image = image
+        self.viewSize = viewSize
+        super.init(frame: CGRect(origin: .zero, size: viewSize))
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .crosshair)
+    }
+
+    private var selectionRect: CGRect? {
+        guard let anchor else { return nil }
+        return CropGeometry.rect(from: anchor, to: cursor)
+    }
+
+    // MARK: - Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+
+        // frozen screenshot as background
+        context.saveGState()
+        context.translateBy(x: 0, y: bounds.height)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(origin: .zero, size: bounds.size))
+        context.restoreGState()
+
+        // dim everything, then punch the selection out
+        NSColor.black.withAlphaComponent(0.35).setFill()
+        bounds.fill()
+
+        if let rect = selectionRect, rect.width > 0, rect.height > 0 {
+            NSColor.clear.setFill()
+            rect.fill(using: .copy)
+
+            NSColor.controlAccentColor.setStroke()
+            let path = NSBezierPath(rect: rect)
+            path.lineWidth = 1.5
+            path.stroke()
+
+            drawSizeBadge(for: rect)
+        } else if let anchor {
+            // crosshair helper lines for the first corner
+            NSColor.systemYellow.withAlphaComponent(0.9).setStroke()
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: 0, y: anchor.y))
+            path.line(to: CGPoint(x: bounds.width, y: anchor.y))
+            path.move(to: CGPoint(x: anchor.x, y: 0))
+            path.line(to: CGPoint(x: anchor.x, y: bounds.height))
+            path.lineWidth = 0.5
+            path.stroke()
+        }
+    }
+
+    private func drawSizeBadge(for rect: CGRect) {
+        let text = "\(Int(rect.width)) x \(Int(rect.height))"
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = text.size(withAttributes: attributes)
+        let padding = CGSize(width: 6, height: 3)
+        var origin = CGPoint(x: rect.minX, y: rect.maxY + 6)
+        if origin.y + size.height + padding.height * 2 > bounds.height {
+            origin.y = max(0, rect.minY - size.height - padding.height * 2 - 6)
+        }
+        let badge = CGRect(x: origin.x, y: origin.y,
+                           width: size.width + padding.width * 2,
+                           height: size.height + padding.height * 2)
+        NSColor.black.withAlphaComponent(0.75).setFill()
+        NSBezierPath(roundedRect: badge, xRadius: 4, yRadius: 4).fill()
+        text.draw(at: CGPoint(x: badge.minX + padding.width, y: badge.minY + padding.height),
+                  withAttributes: attributes)
+    }
+
+    // MARK: - Mouse
+
+    override func mouseMoved(with event: NSEvent) {
+        guard anchor != nil else { return }
+        cursor = convert(event.locationInWindow, from: nil)
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let anchor {
+            // second click completes the rectangle
+            cursor = point
+            _ = anchor
+            finish(with: CropGeometry.rect(from: anchor, to: point))
+            return
+        }
+        anchor = point
+        cursor = point
+        dragOrigin = point
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard anchor != nil else { return }
+        cursor = convert(event.locationInWindow, from: nil)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let anchor, let dragOrigin else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let distance = hypot(point.x - dragOrigin.x, point.y - dragOrigin.y)
+        if distance > 4 {
+            // classic press-drag-release gesture
+            finish(with: CropGeometry.rect(from: anchor, to: point))
+        }
+        self.dragOrigin = nil
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // escape
+            onCancel?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    private func finish(with rect: CGRect) {
+        guard CGRect(origin: .zero, size: bounds.size).contains(rect.origin) else { onCancel?(); return }
+        guard CropGeometry.isUsable(rect) else {
+            NSSound.beep()
+            return
+        }
+        onFinish?(rect)
+    }
+}

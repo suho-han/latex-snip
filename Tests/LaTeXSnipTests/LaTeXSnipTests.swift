@@ -1,0 +1,144 @@
+import XCTest
+@testable import LaTeXSnip
+
+final class GeometryTests: XCTestCase {
+
+    func testPixelRectScalesWithBackingScale() {
+        let rect = CropGeometry.pixelRect(selection: CGRect(x: 10, y: 10, width: 100, height: 50),
+                                          viewSize: CGSize(width: 1440, height: 900),
+                                          imageSize: CGSize(width: 2880, height: 1800))
+        XCTAssertEqual(rect, CGRect(x: 20, y: 20, width: 200, height: 100))
+    }
+
+    func testRectNormalizesReversedDrag() {
+        let rect = CropGeometry.rect(from: CGPoint(x: 120, y: 80), to: CGPoint(x: 20, y: 30))
+        XCTAssertEqual(rect, CGRect(x: 20, y: 30, width: 100, height: 50))
+    }
+
+    func testPixelRectClampsToImageBounds() {
+        let rect = CropGeometry.pixelRect(selection: CGRect(x: -50, y: -50, width: 300, height: 300),
+                                          viewSize: CGSize(width: 100, height: 100),
+                                          imageSize: CGSize(width: 100, height: 100))
+        XCTAssertEqual(rect, CGRect(x: 0, y: 0, width: 100, height: 100))
+    }
+
+    func testPixelRectRejectsDegenerateInput() {
+        XCTAssertEqual(CropGeometry.pixelRect(selection: CGRect(x: 5, y: 5, width: 10, height: 10),
+                                              viewSize: .zero,
+                                              imageSize: CGSize(width: 10, height: 10)), .zero)
+        XCTAssertEqual(CropGeometry.pixelRect(selection: CGRect(x: 1000, y: 1000, width: 10, height: 10),
+                                              viewSize: CGSize(width: 100, height: 100),
+                                              imageSize: CGSize(width: 100, height: 100)), .zero)
+    }
+
+    func testUsabilityThreshold() {
+        XCTAssertFalse(CropGeometry.isUsable(CGRect(x: 0, y: 0, width: 5, height: 5)))
+        XCTAssertTrue(CropGeometry.isUsable(CGRect(x: 0, y: 0, width: 6, height: 6)))
+        XCTAssertTrue(CropGeometry.isUsable(CGRect(x: 0, y: 0, width: 400, height: 90)))
+    }
+
+    func testExpandedStaysInsideImage() {
+        let rect = CropGeometry.expanded(CGRect(x: 2, y: 2, width: 10, height: 10), by: 6,
+                                         within: CGSize(width: 20, height: 20))
+        XCTAssertEqual(rect, CGRect(x: 0, y: 0, width: 18, height: 18))
+    }
+}
+
+final class LatexSanitizerTests: XCTestCase {
+
+    func testStripsCodeFenceAndDollarDelimiters() {
+        let fence = String(repeating: "`", count: 3)
+        let raw = fence + "latex\n$$ \\frac{a}{b} $$\n" + fence
+        XCTAssertEqual(LatexSanitizer.sanitize(raw), "\\frac{a}{b}")
+    }
+
+    func testStripsInlineDelimiters() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\( x^2 + y^2 \\)"), "x^2 + y^2")
+        XCTAssertEqual(LatexSanitizer.sanitize("\\[ \\int_0^1 f(x)\\,dx \\]"), "\\int_0^1 f(x)\\,dx")
+    }
+
+    func testStripsDocumentWrapper() {
+        let raw = "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n$E = mc^2$\n\\end{document}"
+        XCTAssertEqual(LatexSanitizer.sanitize(raw), "E = mc^2")
+    }
+
+    func testCollapsesNewlines() {
+        XCTAssertEqual(LatexSanitizer.sanitize("a + b\n\n  =  c"), "a + b = c")
+    }
+
+    func testEmptyInput() {
+        XCTAssertEqual(LatexSanitizer.sanitize("   \n "), "")
+    }
+
+    func testUnicodeFallback() {
+        let out = LatexSanitizer.fromUnicode("\u{222B}\u{2080}\u{221E} \u{221A}\u{03C0} dx")
+        XCTAssertTrue(out.contains("\\int"))
+        XCTAssertTrue(out.contains("\\sqrt"))
+        XCTAssertTrue(out.contains("\\pi"))
+        XCTAssertTrue(out.contains("\\infty"))
+    }
+
+    func testBraceBalance() {
+        XCTAssertTrue(LatexSanitizer.hasBalancedBraces("\\frac{a}{b}"))
+        XCTAssertFalse(LatexSanitizer.hasBalancedBraces("\\frac{a}{b"))
+        XCTAssertFalse(LatexSanitizer.hasBalancedBraces("a}"))
+    }
+}
+
+final class ClipboardTests: XCTestCase {
+
+    func testCopyAndRead() {
+        let payload = "\\frac{1}{2} " + UUID().uuidString
+        XCTAssertTrue(Clipboard.copy(payload))
+        XCTAssertEqual(Clipboard.read(), payload)
+    }
+
+    func testEmptyStringIsRejected() {
+        XCTAssertFalse(Clipboard.copy(""))
+    }
+}
+
+final class SettingsStoreTests: XCTestCase {
+
+    func testDefaultsAndRoundTrip() throws {
+        let suite = "latexsnip.tests." + UUID().uuidString
+        let store = SettingsStore(suite: suite)
+        XCTAssertEqual(store.backend, .codex)
+        XCTAssertFalse(store.prompt.isEmpty)
+        XCTAssertEqual(store.hotKeyCode, 37)
+
+        store.backend = .vision
+        store.hotKeyCode = 40
+        store.hotKeyModifiers = 512
+
+        let reopened = SettingsStore(suite: suite)
+        XCTAssertEqual(reopened.backend, .vision)
+        XCTAssertEqual(reopened.hotKeyCode, 40)
+        XCTAssertEqual(reopened.hotKeyModifiers, 512)
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+
+    func testHistoryDeduplicatesAndKeepsOrder() {
+        let suite = "latexsnip.tests." + UUID().uuidString
+        let store = SettingsStore(suite: suite)
+        store.remember("a")
+        store.remember("b")
+        store.remember("a")
+        XCTAssertEqual(store.history, ["a", "b"])
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+}
+
+final class SelfTestTests: XCTestCase {
+    func testBuiltInSelfTest() {
+        XCTAssertTrue(SelfTest.run(verbose: false))
+    }
+}
+
+final class HotKeyNameTests: XCTestCase {
+    func testDescribeUsesCarbonModifierMasks() {
+        let text = HotKeyNames.describe(keyCode: 37,
+                                        modifiers: HotKeyNames.cmd | HotKeyNames.option | HotKeyNames.control)
+        XCTAssertEqual(text, "\u{2303}\u{2325}\u{2318}L")
+    }
+}

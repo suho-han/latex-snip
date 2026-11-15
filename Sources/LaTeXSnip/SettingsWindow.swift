@@ -1,0 +1,278 @@
+import AppKit
+
+public extension Notification.Name {
+    static let latexSnipHotKeyChanged = Notification.Name("LatexSnipHotKeyChanged")
+}
+
+final class SettingsWindowController: NSWindowController {
+
+    convenience init() {
+        let controller = SettingsViewController()
+        let window = NSWindow(contentViewController: controller)
+        window.title = "LaTeXSnip 설정"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.center()
+        self.init(window: window)
+    }
+}
+
+final class SettingsViewController: NSViewController {
+    private let settings = SettingsStore.shared
+
+    private let backendPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let codexPathField = NSTextField()
+    private let modelField = NSTextField()
+    private let baseURLField = NSTextField()
+    private let apiKeyField = NSSecureTextField()
+    private let promptView = NSTextView()
+    private let recorder = HotKeyRecorderView()
+    private let statusLabel = NSTextField(labelWithString: "")
+
+    override func loadView() {
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 560))
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        buildUI()
+        loadValues()
+    }
+
+    private func label(_ text: String) -> NSTextField {
+        let field = NSTextField(labelWithString: text)
+        field.alignment = .right
+        field.font = .systemFont(ofSize: 12)
+        field.textColor = .secondaryLabelColor
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(equalToConstant: 96).isActive = true
+        return field
+    }
+
+    private func row(_ title: String, _ control: NSView) -> NSStackView {
+        let stack = NSStackView(views: [label(title), control])
+        stack.orientation = .horizontal
+        stack.spacing = 10
+        stack.alignment = .firstBaseline
+        return stack
+    }
+
+    private func buildUI() {
+        backendPopup.removeAllItems()
+        backendPopup.addItems(withTitles: RecognizerBackend.allCases.map { $0.title })
+        backendPopup.target = self
+        backendPopup.action = #selector(backendChanged)
+
+        codexPathField.placeholderString = "/opt/homebrew/bin/codex"
+        modelField.placeholderString = "gpt-4.1-mini"
+        baseURLField.placeholderString = "https://api.openai.com/v1"
+        apiKeyField.placeholderString = "sk-..."
+        for field in [codexPathField, modelField, baseURLField, apiKeyField] {
+            field.translatesAutoresizingMaskIntoConstraints = false
+            field.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
+        }
+
+        let promptScroll = NSScrollView()
+        promptScroll.hasVerticalScroller = true
+        promptScroll.borderType = .bezelBorder
+        promptScroll.translatesAutoresizingMaskIntoConstraints = false
+        promptScroll.heightAnchor.constraint(equalToConstant: 96).isActive = true
+        promptView.isRichText = false
+        promptView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        promptView.autoresizingMask = [.width]
+        promptView.isVerticallyResizable = true
+        promptScroll.documentView = promptView
+
+        recorder.translatesAutoresizingMaskIntoConstraints = false
+        recorder.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        recorder.widthAnchor.constraint(equalToConstant: 180).isActive = true
+
+        let saveButton = NSButton(title: "저장", target: self, action: #selector(save))
+        saveButton.bezelStyle = .rounded
+        saveButton.keyEquivalent = "\r"
+        let permissionButton = NSButton(title: "화면 기록 권한 요청", target: self, action: #selector(requestPermission))
+        permissionButton.bezelStyle = .rounded
+        let logButton = NSButton(title: "로그 열기", target: self, action: #selector(openLog))
+        logButton.bezelStyle = .rounded
+        let resetButton = NSButton(title: "기본값으로", target: self, action: #selector(resetDefaults))
+        resetButton.bezelStyle = .rounded
+
+        statusLabel.font = .systemFont(ofSize: 11)
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.lineBreakMode = .byWordWrapping
+        statusLabel.maximumNumberOfLines = 3
+        statusLabel.preferredMaxLayoutWidth = 520
+
+        let buttonRow = NSStackView(views: [saveButton, permissionButton, logButton, resetButton])
+        buttonRow.orientation = .horizontal
+        buttonRow.spacing = 8
+
+        let hint = NSTextField(labelWithString: "기본 엔진은 Codex CLI(구독 로그인)입니다. 오프라인·즉시 응답이 필요하면 Apple Vision을 선택하세요(수식 정확도는 낮습니다).")
+        hint.font = .systemFont(ofSize: 11)
+        hint.textColor = .tertiaryLabelColor
+        hint.lineBreakMode = .byWordWrapping
+        hint.maximumNumberOfLines = 3
+        hint.preferredMaxLayoutWidth = 520
+
+        let stack = NSStackView(views: [
+            row("인식 엔진", backendPopup),
+            row("codex 경로", codexPathField),
+            row("모델", modelField),
+            row("Base URL", baseURLField),
+            row("API 키", apiKeyField),
+            row("단축키", recorder),
+            row("프롬프트", promptScroll),
+            buttonRow,
+            hint,
+            statusLabel,
+        ])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+        ])
+    }
+
+    private func loadValues() {
+        backendPopup.selectItem(at: RecognizerBackend.allCases.firstIndex(of: settings.backend) ?? 0)
+        codexPathField.stringValue = settings.codexPath
+        modelField.stringValue = settings.openAIModel
+        baseURLField.stringValue = settings.openAIBaseURL
+        apiKeyField.stringValue = settings.openAIKey
+        promptView.string = settings.prompt
+        recorder.keyCode = settings.hotKeyCode
+        recorder.modifiers = settings.hotKeyModifiers
+        updateStatus()
+        updateFieldStates()
+    }
+
+    private func updateStatus() {
+        let trusted = ScreenCapture.isTrusted
+        statusLabel.stringValue = "화면 기록 권한: " + (trusted ? "허용됨" : "없음 — 권한을 켠 뒤 앱을 재실행하세요")
+        statusLabel.textColor = trusted ? .secondaryLabelColor : .systemRed
+    }
+
+    private func updateFieldStates() {
+        let backend = RecognizerBackend.allCases[max(0, backendPopup.indexOfSelectedItem)]
+        codexPathField.isEnabled = backend == .codex
+        modelField.isEnabled = backend == .openai
+        baseURLField.isEnabled = backend == .openai
+        apiKeyField.isEnabled = backend == .openai
+    }
+
+    @objc private func backendChanged() { updateFieldStates() }
+
+    @objc private func save() {
+        if backendPopup.indexOfSelectedItem >= 0 {
+            settings.backend = RecognizerBackend.allCases[backendPopup.indexOfSelectedItem]
+        }
+        settings.codexPath = codexPathField.stringValue
+        settings.openAIModel = modelField.stringValue
+        settings.openAIBaseURL = baseURLField.stringValue
+        settings.openAIKey = apiKeyField.stringValue
+        settings.prompt = promptView.string
+        settings.hotKeyCode = recorder.keyCode
+        settings.hotKeyModifiers = recorder.modifiers
+        NotificationCenter.default.post(name: .latexSnipHotKeyChanged, object: nil)
+        Log.shared.write("settings saved: backend=\(settings.backend.rawValue) hotkey=\(HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers))")
+        updateStatus()
+        view.window?.close()
+    }
+
+    @objc private func requestPermission() {
+        _ = ScreenCapture.requestPermission()
+        updateStatus()
+    }
+
+    @objc private func openLog() {
+        NSWorkspace.shared.open(Log.shared.fileURL)
+    }
+
+    @objc private func resetDefaults() {
+        settings.backend = .codex
+        settings.codexPath = SettingsStore.defaultCodexPath()
+        settings.openAIModel = "gpt-4.1-mini"
+        settings.openAIBaseURL = "https://api.openai.com/v1"
+        settings.prompt = SettingsStore.defaultPrompt
+        settings.hotKeyCode = 37
+        settings.hotKeyModifiers = HotKeyNames.cmd | HotKeyNames.option | HotKeyNames.control
+        loadValues()
+    }
+}
+
+/// Captures a modifier+key combination for the global hot key.
+final class HotKeyRecorderView: NSView {
+    var keyCode: UInt32 = 37 { didSet { needsDisplay = true } }
+    var modifiers: UInt32 = HotKeyNames.cmd | HotKeyNames.option | HotKeyNames.control { didSet { needsDisplay = true } }
+
+    private var recording = false
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        recording = true
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
+        (recording ? NSColor.controlAccentColor.withAlphaComponent(0.15) : NSColor.quaternaryLabelColor.withAlphaComponent(0.25)).setFill()
+        path.fill()
+        (recording ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+
+        let text: String
+        if recording {
+            text = "키를 누르세요 (Esc: 취소)"
+        } else {
+            text = HotKeyNames.describe(keyCode: keyCode, modifiers: modifiers)
+        }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: recording ? NSColor.controlAccentColor : NSColor.labelColor,
+        ]
+        let size = text.size(withAttributes: attributes)
+        text.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
+                  withAttributes: attributes)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard recording else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 53 {
+            recording = false
+            needsDisplay = true
+            return
+        }
+        var mask: UInt32 = 0
+        if event.modifierFlags.contains(.control) { mask |= HotKeyNames.control }
+        if event.modifierFlags.contains(.option) { mask |= HotKeyNames.option }
+        if event.modifierFlags.contains(.shift) { mask |= HotKeyNames.shift }
+        if event.modifierFlags.contains(.command) { mask |= HotKeyNames.cmd }
+        guard mask != 0 else {
+            NSSound.beep()
+            return
+        }
+        keyCode = UInt32(event.keyCode)
+        modifiers = mask
+        recording = false
+        needsDisplay = true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        recording = false
+        needsDisplay = true
+        return true
+    }
+}

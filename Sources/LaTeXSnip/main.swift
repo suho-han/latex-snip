@@ -1,0 +1,280 @@
+import Foundation
+import AppKit
+
+// MARK: - small async bridge for a synchronous CLI entry point
+
+func runBlocking<T>(_ body: @escaping () async throws -> T) -> Result<T, Error> {
+    let semaphore = DispatchSemaphore(value: 0)
+    var result: Result<T, Error>?
+    Task.detached {
+        do { result = .success(try await body()) }
+        catch { result = .failure(error) }
+        semaphore.signal()
+    }
+    semaphore.wait()
+    return result ?? .failure(RecognizerError.failed("알 수 없는 오류"))
+}
+
+func printOut(_ string: String) {
+    FileHandle.standardOutput.write(Data(string.utf8))
+    if !string.hasSuffix("\n") { printOut("\n") }
+}
+
+func printErr(_ string: String) {
+    FileHandle.standardError.write(Data((string + "\n").utf8))
+}
+
+let usage = """
+LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니다.
+
+사용법:
+  LaTeXSnip                      메뉴 막대 앱으로 실행 (단축키 ⌃⌥⌘L)
+  LaTeXSnip --recognize <png>    이미지 파일을 LaTeX로 변환해 표준출력 (--copy 로 클립보드 복사)
+  LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
+  LaTeXSnip --backend <name>     codex | openai | vision (일회성 override)
+  LaTeXSnip --prompt <text>      인식 프롬프트 override
+  LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
+  LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
+  LaTeXSnip --version
+  LaTeXSnip --help
+"""
+
+func value(for flag: String, in args: [String]) -> String? {
+    guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+    return args[index + 1]
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+let settings = SettingsStore.shared
+
+if arguments.contains("--help") || arguments.contains("-h") {
+    printOut(usage)
+    exit(0)
+}
+
+if arguments.contains("--version") {
+    printOut("LaTeXSnip 0.1.0")
+    exit(0)
+}
+
+if let backendName = value(for: "--backend", in: arguments), let backend = RecognizerBackend(rawValue: backendName) {
+    settings.backend = backend
+}
+
+if let prompt = value(for: "--prompt", in: arguments) {
+    settings.prompt = prompt
+}
+
+if arguments.contains("--permission") {
+    let trusted = ScreenCapture.isTrusted
+    printOut("화면 기록 권한: \(trusted ? "허용됨" : "없음")")
+    if !trusted {
+        let granted = ScreenCapture.requestPermission()
+        printOut("요청 결과: \(granted ? "허용" : "거부/대기")")
+        if !granted {
+            printOut("시스템 설정 > 개인정보 보호 및 보안 > 화면 기록 에서 앱을 켠 뒤 다시 실행하세요.")
+        }
+    }
+    exit(trusted ? 0 : 3)
+}
+
+if arguments.contains("--selftest") {
+    exit(SelfTest.run() ? 0 : 1)
+}
+
+if let path = value(for: "--recognize", in: arguments) {
+    let url = URL(fileURLWithPath: path)
+    guard let image = try? ImageTools.loadImage(url) else {
+        printErr("이미지를 열 수 없습니다: \(path)")
+        exit(2)
+    }
+    guard let cropped = try? ImageTools.crop(image, to: CGRect(origin: .zero, size: CGSize(width: image.width, height: image.height))),
+          let png = try? ImageTools.png(cropped) else {
+        printErr("PNG 인코딩 실패")
+        exit(2)
+    }
+    let recognizer = RecognizerFactory.make(settings: settings)
+    printErr("[latexsnip] backend=\(recognizer.displayName) image=\(image.width)x\(image.height)")
+    let started = Date()
+    let result = runBlocking { try await recognizer.recognize(png: png) }
+    switch result {
+    case .success(let latex):
+        printOut(latex)
+        if arguments.contains("--copy") {
+            let copied = Clipboard.copy(latex)
+            printErr("[latexsnip] clipboard=\(copied ? "ok" : "failed") elapsed=\(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+        } else {
+            printErr("[latexsnip] elapsed=\(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+        }
+        settings.remember(latex)
+        exit(0)
+    case .failure(let error):
+        printErr("인식 실패: " + (error.localizedDescription))
+        exit(1)
+    }
+}
+
+if let path = value(for: "--capture", in: arguments) {
+    let outputURL = URL(fileURLWithPath: path)
+    if let displayArgument = value(for: "--display", in: arguments), let requested = CGDirectDisplayID(displayArgument) {
+        let result = runBlocking { try await ScreenCapture.captureDisplay(id: requested) }
+        switch result {
+        case .success(let image):
+            try? ImageTools.writePNG(image, to: outputURL)
+            printOut("saved \(outputURL.path) \(image.width)x\(image.height)")
+            exit(0)
+        case .failure(let error):
+            printErr("캡처 실패: " + error.localizedDescription)
+            exit(1)
+        }
+    }
+    let result = runBlocking {
+        let images = await ScreenCapture.captureAllDisplays()
+        guard let first = images.values.first else { throw CaptureError.permissionDenied }
+        return first
+    }
+    switch result {
+    case .success(let image):
+        do {
+            try ImageTools.writePNG(image, to: outputURL)
+            printOut("saved \(outputURL.path) \(image.width)x\(image.height)")
+            exit(0)
+        } catch {
+            printErr("저장 실패: " + error.localizedDescription)
+            exit(1)
+        }
+    case .failure(let error):
+        printErr("캡처 실패: " + error.localizedDescription)
+        exit(1)
+    }
+}
+
+if let text = value(for: "--sanitize", in: arguments) {
+    printOut(LatexSanitizer.sanitize(text))
+    exit(0)
+}
+
+if let path = value(for: "--demo-overlay", in: arguments) {
+    // Opens the real selection overlay over a still image so the window layer
+    // can be checked without screen-recording permission.
+    guard let image = try? ImageTools.loadImage(URL(fileURLWithPath: path)) else {
+        printErr("이미지를 열 수 없습니다: \(path)")
+        exit(2)
+    }
+    let seconds = Double(value(for: "--timeout", in: arguments) ?? "3") ?? 3
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+
+    let mainScreen = NSScreen.main
+    let number = mainScreen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    let displayID = number.map { CGDirectDisplayID($0.uint32Value) } ?? CGMainDisplayID()
+
+    HUD.shared.show("오버레이 테스트 — " + String(Int(seconds)) + "초", spinning: false, near: nil, duration: seconds)
+    let overlay = SelectionOverlayController()
+    overlay.begin(captures: [displayID: image]) { outcome in
+        if let outcome {
+            printOut("overlay: selected \(outcome.selectionInPoints) on \(outcome.image.width)x\(outcome.image.height) capture")
+        } else {
+            printOut("overlay: cancelled")
+        }
+        exit(0)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+        HUD.shared.hide()
+        printOut("overlay: opened without crashing — closing after " + String(Int(seconds)) + "s")
+        exit(0)
+    }
+    app.run()
+}
+
+if let path = value(for: "--compose-screen", in: arguments) {
+    // Test helper: draws a formula image onto a blank canvas so the snip path
+    // (crop -> recognise) can be exercised without screen-recording permission.
+    guard arguments.count > 5,
+          let canvasWidth = Double(value(for: "--canvas", in: arguments)?.split(separator: "x").first ?? ""),
+          let canvasHeight = Double(value(for: "--canvas", in: arguments)?.split(separator: "x").last ?? "") else {
+        printErr("사용법: --compose-screen <formula.png> <out.png> --canvas WxH [--place x,y]")
+        exit(2)
+    }
+    var place = CGPoint(x: 100, y: 100)
+    if let placeArgument = value(for: "--place", in: arguments) {
+        let parts = placeArgument.split(separator: ",").compactMap { Double($0) }
+        if parts.count == 2 { place = CGPoint(x: parts[0], y: parts[1]) }
+    }
+    guard let formula = try? ImageTools.loadImage(URL(fileURLWithPath: path)) else {
+        printErr("수식 이미지를 열 수 없습니다: \(path)")
+        exit(2)
+    }
+    let width = Int(canvasWidth), height = Int(canvasHeight)
+    guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        printErr("캔버스를 만들 수 없습니다")
+        exit(2)
+    }
+    context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.draw(formula, in: CGRect(x: place.x,
+                                     y: CGFloat(height) - place.y - CGFloat(formula.height),
+                                     width: CGFloat(formula.width),
+                                     height: CGFloat(formula.height)))
+    guard let composed = context.makeImage(), arguments.count > 3 else {
+        printErr("합성 실패")
+        exit(2)
+    }
+    let outputURL = URL(fileURLWithPath: arguments[2])
+    do {
+        try ImageTools.writePNG(composed, to: outputURL)
+        printOut("saved \(outputURL.path) \(composed.width)x\(composed.height)")
+        exit(0)
+    } catch {
+        printErr("저장 실패: " + error.localizedDescription)
+        exit(1)
+    }
+}
+
+if let path = value(for: "--simulate-snip", in: arguments) {
+    // Same crop -> recognise -> clipboard path as the app, with a file standing
+    // in for the display capture.
+    guard let screenImage = try? ImageTools.loadImage(URL(fileURLWithPath: path)) else {
+        printErr("이미지를 열 수 없습니다: \(path)")
+        exit(2)
+    }
+    let scale = Double(value(for: "--scale", in: arguments) ?? "2") ?? 2
+    let rectParts = (value(for: "--rect", in: arguments) ?? "").split(separator: ",").compactMap { Double($0) }
+    guard rectParts.count == 4 else {
+        printErr("사용법: --simulate-snip <screen.png> --rect x,y,w,h [--scale 2] [--copy]")
+        exit(2)
+    }
+    let viewSize = CGSize(width: Double(screenImage.width) / scale, height: Double(screenImage.height) / scale)
+    let selection = CGRect(x: rectParts[0], y: rectParts[1], width: rectParts[2], height: rectParts[3])
+    do {
+        let cropped = try SnipPipeline.croppedImage(from: screenImage,
+                                                    selectionInPoints: selection,
+                                                    viewSize: viewSize,
+                                                    margin: settings.expandMargin)
+        let png = try ImageTools.png(cropped)
+        printErr("[latexsnip] simulated crop \(cropped.width)x\(cropped.height) from screen \(screenImage.width)x\(screenImage.height) (selection \(selection) @\(scale)x)")
+        let recognizer = RecognizerFactory.make(settings: settings)
+        let started = Date()
+        let result = runBlocking { try await SnipPipeline.recognize(png: png, recognizer: recognizer) }
+        switch result {
+        case .success(let latex):
+            printOut(latex)
+            if arguments.contains("--copy") {
+                printErr("[latexsnip] clipboard=\(Clipboard.copy(latex) ? "ok" : "failed") elapsed=\(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+            }
+            settings.remember(latex)
+            exit(0)
+        case .failure(let error):
+            printErr("인식 실패: " + error.localizedDescription)
+            exit(1)
+        }
+    } catch {
+        printErr("파이프라인 실패: " + error.localizedDescription)
+        exit(1)
+    }
+}
+
+// Default: run the menu bar app.
+AppBootstrap.run()
