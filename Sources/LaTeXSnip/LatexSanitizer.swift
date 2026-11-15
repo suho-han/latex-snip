@@ -18,6 +18,7 @@ public enum LatexSanitizer {
         text = stripDelimiters(text)
         text = stripQuotes(text)
         text = collapseWhitespace(text)
+        text = compactUprightLabels(text)
         text = text.trimmingCharacters(in: CharacterSet(charactersIn: "$").union(.whitespacesAndNewlines))
 
         return text
@@ -94,6 +95,94 @@ public enum LatexSanitizer {
             out = out.replacingOccurrences(of: "  ", with: " ")
         }
         return out.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Commands whose argument is upright text; math mode ignores whitespace
+    /// inside them, so "p o s" and "pos" typeset identically. \text is
+    /// deliberately absent: there a space is real content.
+    static let compactableCommands: Set<String> = [
+        "mathrm", "mathbf", "mathit", "mathcal", "mathscr", "mathsf", "mathtt",
+        "mathbb", "mathfrak", "mathnormal", "boldsymbol", "operatorname",
+    ]
+
+    /// Rewrites \mathrm { p o s } as \mathrm{pos}: same output in math mode,
+    /// far easier to read in the clipboard.
+    public static func compactUprightLabels(_ text: String) -> String {
+        let characters = Array(text)
+        var output = ""
+        var index = 0
+        while index < characters.count {
+            if characters[index] == "\\" {
+                var probe = index + 1
+                var name = ""
+                while probe < characters.count, characters[probe].isLetter {
+                    name.append(characters[probe])
+                    probe += 1
+                }
+                if !name.isEmpty, compactableCommands.contains(name) {
+                    var command = "\\" + name
+                    if probe < characters.count, characters[probe] == "*" {
+                        command += "*"
+                        probe += 1
+                    }
+                    while probe < characters.count, characters[probe] == " " { probe += 1 }
+                    if probe < characters.count, characters[probe] == "{",
+                       let closing = matchingBrace(characters, from: probe) {
+                        let inner = String(characters[(probe + 1)..<closing])
+                        output += command + "{" + compactSpaces(inner) + "}"
+                        index = closing + 1
+                        continue
+                    }
+                    output += command
+                    index = probe
+                    continue
+                }
+            }
+            output.append(characters[index])
+            index += 1
+        }
+        return output
+    }
+
+    private static func matchingBrace(_ characters: [Character], from open: Int) -> Int? {
+        var depth = 0
+        var index = open
+        while index < characters.count {
+            let character = characters[index]
+            if character == "\\" {
+                index += 2
+                continue
+            }
+            if character == "{" { depth += 1 }
+            if character == "}" {
+                depth -= 1
+                if depth == 0 { return index }
+            }
+            index += 1
+        }
+        return nil
+    }
+
+    /// Drops spaces that only separate two letters/digits, and trims the edges.
+    private static func compactSpaces(_ inner: String) -> String {
+        let characters = Array(inner)
+        var output = ""
+        for index in characters.indices {
+            let character = characters[index]
+            if character == " " {
+                var probe = index + 1
+                while probe < characters.count, characters[probe] == " " { probe += 1 }
+                let previous = output.last
+                let next = probe < characters.count ? characters[probe] : nil
+                if let previous, let next,
+                   previous.isLetter || previous.isNumber,
+                   next.isLetter || next.isNumber {
+                    continue
+                }
+            }
+            output.append(character)
+        }
+        return output.trimmingCharacters(in: .whitespaces)
     }
 
     /// Maps the math glyphs inside one OCR token to LaTeX commands.

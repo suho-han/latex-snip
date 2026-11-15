@@ -78,6 +78,27 @@ final class LatexSanitizerTests: XCTestCase {
         XCTAssertTrue(out.contains("\\infty"))
     }
 
+    func testUprightLabelsAreCompacted() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\mathrm { p o s }"), "\\mathrm{pos}")
+        XCTAssertEqual(LatexSanitizer.sanitize("\\operatorname* { d e t } A = a d - b c"),
+                       "\\operatorname*{det} A = a d - b c")
+        XCTAssertEqual(LatexSanitizer.sanitize("\\mathbf{ P }"), "\\mathbf{P}")
+    }
+
+    func testTextCommandKeepsRealSpaces() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\text{hello world}"), "\\text{hello world}")
+    }
+
+    func testCompactionKeepsRealWorldFormulaReadable() {
+        let raw = "\\mathbf { P } _ { i } ^ { \\{ \\mathrm { p o s } \\} } , \\mathcal { A } _ { i }"
+        XCTAssertEqual(LatexSanitizer.sanitize(raw),
+                       "\\mathbf{P} _ { i } ^ { \\{ \\mathrm{pos} \\} } , \\mathcal{A} _ { i }")
+    }
+
+    func testCompactionLeavesUnbalancedInputAlone() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\mathrm{p o s"), "\\mathrm{p o s")
+    }
+
     func testBraceBalance() {
         XCTAssertTrue(LatexSanitizer.hasBalancedBraces("\\frac{a}{b}"))
         XCTAssertFalse(LatexSanitizer.hasBalancedBraces("\\frac{a}{b"))
