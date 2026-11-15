@@ -46,6 +46,22 @@ final class GeometryTests: XCTestCase {
 
 final class LatexSanitizerTests: XCTestCase {
 
+    func testDuplicateAccentIsCollapsed() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\hat { \\hat { y } } = a"), "\\hat{ y } = a")
+        XCTAssertEqual(LatexSanitizer.sanitize("\\bar{\\bar{x}}"), "\\bar{x}")
+        XCTAssertEqual(LatexSanitizer.sanitize("\\hat{\\hat{y}}_i"), "\\hat{y}_i")
+    }
+
+    func testDifferentAccentsStayNested() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\hat{\\bar{y}}"), "\\hat{\\bar{y}}")
+        XCTAssertEqual(LatexSanitizer.sanitize("\\vec{\\dot{x}}"), "\\vec{\\dot{x}}")
+    }
+
+    func testSingleAccentIsUntouched() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\hat{y}"), "\\hat{y}")
+        XCTAssertEqual(LatexSanitizer.sanitize("\\overline{\\alpha}_t"), "\\overline{\\alpha}_t")
+    }
+
     func testStripsCodeFenceAndDollarDelimiters() {
         let fence = String(repeating: "`", count: 3)
         let raw = fence + "latex\n$$ \\frac{a}{b} $$\n" + fence

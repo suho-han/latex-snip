@@ -19,10 +19,85 @@ public enum LatexSanitizer {
         text = stripQuotes(text)
         text = collapseWhitespace(text)
         text = compactUprightLabels(text)
+        text = collapseDuplicateAccents(text)
         text = text.trimmingCharacters(in: CharacterSet(charactersIn: "$").union(.whitespacesAndNewlines))
 
         return text
     }
+
+    /// The on-device model sometimes stacks the same accent twice
+    /// (`\hat { \hat { y } }`); the glyph only needs one, so drop the repeat.
+    static func collapseDuplicateAccents(_ text: String) -> String {
+        let accents = ["hat", "bar", "tilde", "vec", "dot", "ddot", "overline"]
+        var current = text
+        var changed = true
+        while changed {
+            changed = false
+            var index = current.startIndex
+            while index < current.endIndex {
+                if current[index] == "\\",
+                   let outer = accentGroup(current, at: index, names: accents) {
+                    var bodyStart = outer.body.startIndex
+                    while bodyStart < outer.body.endIndex, current[bodyStart] == " " {
+                        bodyStart = current.index(after: bodyStart)
+                    }
+                    if bodyStart < outer.body.endIndex,
+                       let inner = accentGroup(current, at: bodyStart, names: accents),
+                       inner.name == outer.name {
+                        let head = String(current[current.startIndex..<index])
+                        let tail = String(current[outer.end...])
+                        let accentName: String = inner.name
+                        let innerText = String(inner.body)
+                        let replacement = "\\\(accentName){\(innerText)}"
+                        current = head + replacement + tail
+                        changed = true
+                        break
+                    }
+                }
+                index = current.index(after: index)
+            }
+        }
+        return current
+    }
+
+    /// Parses `\name{ ... }` at `index`, allowing spaces before the brace.
+    static func accentGroup(_ text: String, at index: String.Index,
+                            names: [String]) -> (name: String, body: Substring, end: String.Index)? {
+        guard index < text.endIndex, text[index] == "\\" else { return nil }
+        var probe = text.index(after: index)
+        var name = ""
+        while probe < text.endIndex, text[probe].isLetter {
+            name.append(text[probe])
+            probe = text.index(after: probe)
+        }
+        guard names.contains(name) else { return nil }
+        var open = probe
+        while open < text.endIndex, text[open] == " " { open = text.index(after: open) }
+        guard open < text.endIndex, text[open] == "{",
+              let close = matchingBrace(text, from: open) else { return nil }
+        let body = text[text.index(after: open)..<close]
+        return (name, body, text.index(after: close))
+    }
+
+    static func matchingBrace(_ text: String, from open: String.Index) -> String.Index? {
+        var depth = 0
+        var index = open
+        while index < text.endIndex {
+            let character = text[index]
+            if character == "\\" {
+                index = text.index(index, offsetBy: 2, limitedBy: text.endIndex) ?? text.endIndex
+                continue
+            }
+            if character == "{" { depth += 1 }
+            if character == "}" {
+                depth -= 1
+                if depth == 0 { return index }
+            }
+            index = text.index(after: index)
+        }
+        return nil
+    }
+
 
     /// Removes fenced code blocks and keeps the body.
     static func stripFences(_ text: String) -> String {

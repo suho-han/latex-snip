@@ -179,6 +179,33 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     ./scripts/build-app.sh
     ./scripts/install.sh
 
+## 실패 유형 실측 (`scripts/formula-benchmark.py`)
+
+TeX로 렌더한 수식 40개(근호·분수·연산자·악센트·스크립트·행렬·스타일·관계·구조·그리스문자)를 4가지 조건으로 인식해 원자 단위로 채점합니다.
+
+| 조건 | 구조까지 동일 |
+|---|---|
+| 논문 크롭(10pt, 200 DPI) | 32–33/40 |
+| 작게(8pt) | 31/40 |
+| 크게(18pt) | 30/40 |
+| **다크 모드(검은 배경·흰 글자)** | 32–35/40 |
+
+다크 모드는 문제가 아니었습니다(오히려 조금 높음). 실제로 남는 실패는 다음 다섯 가지이고, 네 조건에서 모두 재현되는 **체계적** 실패입니다.
+
+| 실패 | 예 | 상태 |
+|---|---|---|
+| 중첩 분수에서 **내용을 지어냄** | `\frac{a}{\frac{b}{c}}` → `\frac{a}{\frac{b}{c}} = \frac{c}{d}` | 미해결 |
+| 중첩 위첨자 붕괴 | `d^{e^{f}}` → `d^{ef}` | 미해결 |
+| 굵기·서체 손실 | `\mathbf{W}\mathbf{x}+\mathbf{b}` → `W x + b`, `\mathcal{L}` → `L`, `\ell` → `l` | 미해결 |
+| 악센트 중복 | `\hat{y}` → `\hat{\hat{y}}` | **수정** (`collapseDuplicateAccents`) |
+| 대소문자·기호 혼동 | `c^2` → `C^2`, `\leq` → `\preceq`, `\epsilon` 누락 | 미해결(확률적) |
+
+그리고 가장 치명적이던 것:
+
+| 실패 | 예 | 상태 |
+|---|---|---|
+| **안전 필터 거부 → 빈 결과** | `\vec{v}\cdot\vec{w}` 가 4/4 조건에서 `Detected content likely to be unsafe` 로 실패 | **수정** (`Guardrails.permissiveContentTransformations` + 안내 문구) |
+
 ## 한계
 
 - macOS 14+ (ScreenCaptureKit `SCScreenshotManager` 요구). macOS 26/27에서 개발·검증했습니다.

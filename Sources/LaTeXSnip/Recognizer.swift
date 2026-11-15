@@ -239,7 +239,12 @@ public struct AppleOnDeviceRecognizer: LatexRecognizing {
             throw RecognizerError.failed("PNG를 디코딩할 수 없습니다.")
         }
 
-        let model = SystemLanguageModel.default
+        // OCR has to reproduce whatever the image says: the default guardrails
+        // occasionally refuse a perfectly harmless formula ("detected content
+        // likely to be unsafe"), so ask for the permissive transformation mode
+        // that Apple provides for exactly this kind of rewriting.
+        let model = SystemLanguageModel(useCase: .general,
+                                        guardrails: .permissiveContentTransformations)
         guard model.isAvailable else {
             throw RecognizerError.notConfigured("Apple Intelligence 모델을 사용할 수 없습니다 (시스템 설정 > Apple Intelligence 확인): \(model.availability)")
         }
@@ -253,9 +258,19 @@ public struct AppleOnDeviceRecognizer: LatexRecognizing {
             ? "Transcribe the formula in this image into a single LaTeX expression."
             : prompt
 
-        let response = try await session.respond {
-            instruction
-            Attachment(image)
+        let response: LanguageModelSession.Response<String>
+        do {
+            response = try await session.respond {
+                instruction
+                Attachment(image)
+            }
+        } catch let error as LanguageModelError {
+            // The permissive guardrail still refuses now and then. Say what
+            // happened in plain words instead of echoing Apple's wording.
+            if case .guardrailViolation = error {
+                throw RecognizerError.failed("이미지를 수식으로 읽을 수 없다고 판단했습니다(안전 필터). 영역을 조금 넓게 잡고 다시 시도해 주세요.")
+            }
+            throw RecognizerError.failed(error.localizedDescription)
         }
 
         let latex = LatexSanitizer.sanitize(response.content)
