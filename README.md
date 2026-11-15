@@ -12,7 +12,7 @@ Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다
    캡처가 먼저 끝난 뒤 그 스크린샷을 배경으로 선택 오버레이를 띄우므로, 선택 중에 화면이 바뀌어도 결과가 어긋나지 않습니다.
 3. **선택**: 첫 클릭이 한쪽 모서리, 두 번째 클릭이 반대쪽 모서리입니다(드래그 선택도 동작). `Esc` 로 취소.
    클릭 좌표(포인트) → 캡처 픽셀 좌표 변환은 `CropGeometry` 가 담당하고 단위 테스트로 고정되어 있습니다.
-4. **인식**: 크롭한 PNG에서 LaTeX 한 줄을 뽑습니다. 기본값은 **Apple Vision(온디바이스)** — 네트워크로 아무것도 보내지 않습니다. 정확도가 필요할 때만 설정에서 온디바이스 모델/외부 AI를 직접 고릅니다.
+4. **인식**: 크롭한 PNG에서 LaTeX 한 줄을 뽑습니다. 기본값은 **Apple 온디바이스 모델**(FoundationModels, 기기 안에서만 실행) — 네트워크로 아무것도 보내지 않습니다. AI를 전혀 쓰지 않으려면 `vision`, 최고 정확도가 필요하면 `codex`/`openai`를 직접 고릅니다.
 5. **복사**: `LatexSanitizer` 가 코드펜스·`$$`·`\documentclass` 같은 포장을 벗겨내고 `NSPasteboard` 에 넣습니다.
 
 ## 설치
@@ -44,16 +44,29 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 
 | 요소 | 상태 |
 | --- | --- |
-| 코드 서명 | ad-hoc(`Signature=adhoc`). Developer ID 없음 |
-| 공증 | 없음 (`spctl` 은 당연히 거부) |
+| 코드 서명 | `build-app.sh`가 키체인의 **Apple Development 인증서를 자동 사용**, 없으면 ad-hoc |
+| 공증 | 없음 (`spctl`은 거부 — 정상) |
 | quarantine | 번들에 없음 → Gatekeeper 검사 대상 아님 |
 | 설치 경로 | `/Applications/LaTeXSnip.app` |
 
-다만 **화면 기록 권한(TCC)** 은 별개입니다. macOS는 권한을 앱의 코드 요구사항(cdhash)에 묶어 기억하므로:
+### 화면 기록 권한이 "켰는데도 계속 물어보는" 문제
 
-- 최초 1회: 시스템 설정 > 개인정보 보호 및 보안 > 화면 기록 에서 LaTeXSnip을 켜고 **앱을 재실행**해야 합니다.
-- `scripts/build-app.sh` 로 다시 빌드하면 바이너리가 바뀌어 권한이 풀립니다. 그때는 다시 켜면 됩니다.
-- 권한을 초기화하려면: `tccutil reset ScreenCapture dev.suhohan.LaTeXSnip`
+ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입니다. 즉 **리빌드할 때마다 권한이 무효화**되고,
+시스템 설정에는 예전 바이너리의 항목이 켜진 채로 남아 "켜져 있는데도 계속 묻는" 상태가 됩니다.
+
+그래서 `build-app.sh`는 이제 인증서 서명을 우선 사용합니다. designated requirement가 바이너리 해시와 무관해집니다:
+
+    designated => identifier "dev.suhohan.LaTeXSnip" and anchor apple generic and certificate leaf[subject.CN] = "Apple Development: ..."
+
+정리 순서(한 번만):
+
+1. 메뉴 ▸ **권한 초기화(tccutil) 후 재시작** — 예전 cdhash 항목까지 지웁니다
+2. 시스템 설정 > 개인정보 보호 및 보안 > 화면 기록 에서 LaTeXSnip 토글 ON
+3. 메뉴 ▸ **권한 확인 후 재시작** — 권한은 실행 중인 프로세스에 즉시 반영되지 않습니다
+
+- 다른 인증서를 쓰려면: `LATEXSNIP_SIGN_IDENTITY="..." ./scripts/build-app.sh`
+- 앱 자신의 신원으로 권한/서명 점검: `open -na /Applications/LaTeXSnip.app --args --permission`
+- 로그: `~/Library/Logs/LaTeXSnip.log` launch 줄에 `cdhash`, `requirement`, `adhoc-pinned` 값이 남습니다
 
 ## AI 없는 빌드 (선택)
 
@@ -86,12 +99,12 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
 
 | 백엔드 | 준비물 | 실측 지연 | 네트워크 | 실측 정확도(수식 3종) |
 | --- | --- | --- | --- | --- |
-| `vision` (**기본**) | 없음 | 0.1초 | 없음 | **0/3** — 분수·적분·행렬을 못 읽습니다 |
-| `applemodel` | Apple Intelligence 켜짐 (macOS 27) | 1.3~3.0초 | 없음 | **3/3** |
+| `applemodel` (**기본**) | Apple Intelligence 켜짐 (macOS 27) | 1.3~3.0초 | 없음 | **3/3** |
+| `vision` | 없음 | 0.1초 | 없음 | **0/3** — 비-AI OCR, 분수·적분·행렬을 못 읽습니다 |
 | `openai` | API 키 | 2~4초 | 있음 | 미측정 (키 없음) |
 | `codex` | `codex` CLI 로그인 | 6~8초 | 있음 | **3/3** |
 
-기본값은 온디바이스 `vision`입니다. 외부 AI(`openai`, `codex`)는 **설정에서 직접 선택할 때만** 호출되고, `applemodel`은 기기 안에서만 도는 Apple Intelligence 모델입니다.
+기본값은 `applemodel`(기기 안에서만 도는 Apple Intelligence 모델)입니다. `vision`은 AI를 전혀 쓰지 않는 경로, `openai`/`codex`는 **설정에서 직접 선택할 때만** 호출되는 외부 AI입니다.
 
 `codex` 백엔드는 `codex exec --skip-git-repo-check --ephemeral -C <tmp> -s read-only -i <png> -o <out> -` 를 호출합니다(에이전트 도구 실행 없이 이미지→텍스트만).
 
@@ -127,6 +140,7 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
       HotKey.swift            Carbon 전역 단축키
       HUD.swift               상태 버블
       SettingsWindow.swift    설정 창 + 단축키 레코더
+      Diagnostics.swift       cdhash/designated requirement 진단 (권한 문제 추적)
       SelfTest.swift          --selftest
     Tests/LaTeXSnipTests/     30개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식)
     scripts/                  build-app.sh, install.sh, make-icon.sh
@@ -143,7 +157,7 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
 
 - macOS 14+ (ScreenCaptureKit `SCScreenshotManager` 요구). macOS 26/27에서 개발·검증했습니다.
 - 화면 기록 권한은 사용자가 직접 켜야 합니다. 앱이 대신 켤 수 없습니다.
-- 기본 `vision` 백엔드는 실제 논문 수식을 거의 옮기지 못합니다(측정 0/3). 오프라인 정확도는 `applemodel`, 최고 정확도는 `codex`.
+- `vision`(비-AI 경로)은 실제 논문 수식을 거의 옮기지 못합니다(측정 0/3). 기본값인 `applemodel`은 기기 안에서 3/3, 최고 정확도는 `codex`.
 - 수식 이미지·프롬프트는 선택한 백엔드(OpenAI/Codex)로 전송됩니다. 오프라인만 쓰려면 `vision` (정확도 낮음).
 - Developer ID가 없으므로 `spctl --assess` 는 실패합니다. 이는 정상이며 quarantine이 없는 설치 경로(Homebrew/스크립트)에서는 실행에 영향이 없습니다.
 

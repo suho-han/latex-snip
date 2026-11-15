@@ -88,13 +88,34 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "==> clearing quarantine, ad-hoc signing"
+echo "==> clearing quarantine"
 /usr/bin/xattr -cr "$APP"
-/usr/bin/codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+
+# Why this matters: an ad-hoc signature makes the designated requirement
+# "cdhash H<...>", so macOS drops the screen-recording grant on every rebuild.
+# With a real (even self/Apple-Development) certificate the requirement becomes
+# identifier + certificate, which survives rebuilds.
+SIGN_IDENTITY=""
+if [ -n "$LATEXSNIP_SIGN_IDENTITY" ]; then
+  SIGN_IDENTITY="$LATEXSNIP_SIGN_IDENTITY"
+else
+  SIGN_IDENTITY="$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null | /usr/bin/sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | /usr/bin/head -1)"
+fi
+
+if [ -n "$SIGN_IDENTITY" ]; then
+  echo "==> signing with certificate: $SIGN_IDENTITY"
+  /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP"
+  SIGNING_NOTE="certificate: $SIGN_IDENTITY (TCC grant survives rebuilds)"
+else
+  echo "==> no signing certificate found, falling back to ad-hoc"
+  /usr/bin/codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+  SIGNING_NOTE="ad-hoc (macOS forgets the screen-recording grant after every rebuild)"
+fi
 
 echo "==> verifying signature"
 /usr/bin/codesign --verify --strict --verbose=2 "$APP"
-/usr/bin/codesign -dv "$APP" 2>&1 | /usr/bin/grep -E "Identifier|Format|CodeDirectory|Signature|TeamIdentifier" || true
+/usr/bin/codesign -dv "$APP" 2>&1 | /usr/bin/grep -E "Identifier|Format|CodeDirectory|Signature|TeamIdentifier|Authority" || true
+echo "designated requirement: $(/usr/bin/codesign -d -r- "$APP" 2>&1 | /usr/bin/tail -1)"
 
 if /usr/bin/xattr -p com.apple.quarantine "$APP" >/dev/null 2>&1; then
   echo "ERROR: quarantine attribute still present"; exit 1
@@ -122,4 +143,5 @@ echo "cask: $CASK"
 echo
 echo "bundle: $APP"
 echo "variant: ai-free=$AI_FLAG"
+echo "signing:  $SIGNING_NOTE"
 echo "size:   $(/usr/bin/du -sh "$APP" | /usr/bin/awk '{print $1}')"

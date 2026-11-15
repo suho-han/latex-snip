@@ -20,9 +20,11 @@ public final class Log {
 
     public var fileURL: URL { url }
 
+    /// Synchronous on purpose: CLI modes exit immediately after logging, and a
+    /// queued write would be lost when the process terminates.
     public func write(_ message: String) {
         let line = "[" + formatter.string(from: Date()) + "] " + message + "\n"
-        queue.async {
+        queue.sync {
             guard let data = line.data(using: .utf8) else { return }
             if let handle = try? FileHandle(forWritingTo: self.url) {
                 defer { try? handle.close() }

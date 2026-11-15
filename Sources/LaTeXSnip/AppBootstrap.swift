@@ -32,7 +32,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private var historyMenu = NSMenu()
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
-        Log.shared.write("launch: bundle=\(Bundle.main.bundlePath) trusted=\(ScreenCapture.isTrusted)")
+        Log.shared.write("launch: bundle=\(Bundle.main.bundlePath) trusted=\(ScreenCapture.isTrusted) cdhash=\(Diagnostics.cdhash())")
+        Log.shared.write("launch: requirement=\(Diagnostics.designatedRequirement()) adhoc-pinned=\(Diagnostics.isAdHocPinnedToCdhash())")
         setupStatusItem()
         registerHotKey()
 
@@ -133,6 +134,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         permissionItem.target = self
         menu.addItem(permissionItem)
 
+        let restartItem = NSMenuItem(title: "권한 확인 후 재시작", action: #selector(confirmPermissionAndRelaunch), keyEquivalent: "")
+        restartItem.target = self
+        if Diagnostics.isAdHocPinnedToCdhash() {
+            restartItem.toolTip = "이 빌드는 ad-hoc 서명이라 재빌드할 때마다 권한이 초기화됩니다 (scripts/build-app.sh가 서명 인증서를 자동 사용)"
+        }
+        menu.addItem(restartItem)
+
+        let resetItem = NSMenuItem(title: "권한 초기화(tccutil) 후 재시작", action: #selector(resetPermissionAndRelaunch), keyEquivalent: "")
+        resetItem.target = self
+        menu.addItem(resetItem)
+
         let logItem = NSMenuItem(title: "로그 열기", action: #selector(showLogAction), keyEquivalent: "")
         logItem.target = self
         menu.addItem(logItem)
@@ -216,6 +228,63 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             return
         }
         promptForScreenPermission()
+    }
+
+    @objc private func confirmPermissionAndRelaunch() {
+        if ScreenCapture.isTrusted {
+            Log.shared.write("permission: trusted, relaunching")
+            relaunch()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "화면 기록 권한이 아직 앱에 전달되지 않았습니다"
+        alert.informativeText = """
+        시스템 설정 > 개인정보 보호 및 보안 > 화면 기록 에서 LaTeXSnip을 켠 뒤,
+        이 앱을 완전히 종료하고 다시 실행해야 합니다(권한은 실행 중인 프로세스에 즉시 반영되지 않습니다).
+
+        목록에 항목이 여러 개 보이거나 토글이 켜져 있는데도 계속 물어본다면,
+        아래 "권한 초기화 후 재시작"을 한 번 실행하세요.
+        """
+        alert.addButton(withTitle: "시스템 설정 열기")
+        alert.addButton(withTitle: "닫기")
+        if alert.runModal() == .alertFirstButtonReturn {
+            openSystemSettingsPrivacy()
+        }
+    }
+
+    @objc private func resetPermissionAndRelaunch() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "dev.suhohan.LaTeXSnip"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "ScreenCapture", bundleID]
+        do {
+            try process.run()
+            process.waitUntilExit()
+            Log.shared.write("permission: tccutil reset ScreenCapture \(bundleID) exited \(process.terminationStatus)")
+        } catch {
+            Log.shared.write("permission: tccutil failed: \(error.localizedDescription)")
+        }
+        relaunch()
+    }
+
+    private func relaunch() {
+        let bundlePath = Bundle.main.bundlePath
+        guard bundlePath.hasSuffix(".app") else {
+            NSApp.terminate(nil)
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-n", bundlePath]
+        do {
+            try process.run()
+            Log.shared.write("relaunch: opened \(bundlePath)")
+        } catch {
+            Log.shared.write("relaunch: failed \(error.localizedDescription)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            NSApp.terminate(nil)
+        }
     }
 
     @objc private func showLogAction() {

@@ -22,11 +22,21 @@ public enum RecognizerBackend: String, CaseIterable {
 
     public var title: String {
         switch self {
-        case .vision: return "Apple Vision (온디바이스·기본)"
-        case .applemodel: return "Apple 온디바이스 모델 (기기 내 AI)"
+        case .vision: return "Apple Vision (온디바이스 OCR·비AI)"
+        case .applemodel: return "Apple 온디바이스 모델 (기본·기기 내 AI)"
         case .openai: return "OpenAI API (키·선택)"
         case .codex: return "Codex CLI (구독·선택)"
         }
+    }
+
+    /// Default engine: Apple's on-device model (no network). The AI-free build
+    /// falls back to the on-device OCR path.
+    public static var defaultBackend: RecognizerBackend {
+#if LATEXSNIP_NO_AI
+        return .vision
+#else
+        return .applemodel
+#endif
     }
 
     /// Every backend this build actually offers.
@@ -35,7 +45,7 @@ public enum RecognizerBackend: String, CaseIterable {
 #if LATEXSNIP_NO_AI
         return [.vision]
 #else
-        return [.vision, .applemodel, .openai, .codex]
+        return [.applemodel, .vision, .openai, .codex]
 #endif
     }
 
@@ -75,7 +85,7 @@ public final class SettingsStore {
     public init(suite: String = SettingsStore.suiteName) {
         defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.register(defaults: [
-            Key.backend: RecognizerBackend.vision.rawValue,
+            Key.backend: RecognizerBackend.defaultBackend.rawValue,
             Key.codexPath: SettingsStore.defaultCodexPath(),
             Key.openAIModel: "gpt-4.1-mini",
             Key.openAIBaseURL: "https://api.openai.com/v1",
@@ -100,7 +110,7 @@ public final class SettingsStore {
     }
 
     public var backend: RecognizerBackend {
-        get { RecognizerBackend(rawValue: defaults.string(forKey: Key.backend) ?? "") ?? .vision }
+        get { RecognizerBackend(rawValue: defaults.string(forKey: Key.backend) ?? "") ?? RecognizerBackend.defaultBackend }
         set { defaults.set(newValue.rawValue, forKey: Key.backend) }
     }
 

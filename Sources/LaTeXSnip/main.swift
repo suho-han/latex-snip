@@ -67,6 +67,9 @@ if let prompt = value(for: "--prompt", in: arguments) {
 
 if arguments.contains("--permission") {
     let trusted = ScreenCapture.isTrusted
+    printOut("cdhash: \(Diagnostics.cdhash())")
+    printOut("requirement: \(Diagnostics.designatedRequirement())")
+    Log.shared.write("cli permission: trusted=\(trusted) cdhash=\(Diagnostics.cdhash())")
     printOut("화면 기록 권한: \(trusted ? "허용됨" : "없음")")
     if !trusted {
         let granted = ScreenCapture.requestPermission()
@@ -131,9 +134,11 @@ if let path = value(for: "--capture", in: arguments) {
         case .success(let image):
             try? ImageTools.writePNG(image, to: outputURL)
             printOut("saved \(outputURL.path) \(image.width)x\(image.height)")
+            Log.shared.write("cli capture: saved \(outputURL.path) \(image.width)x\(image.height)")
             exit(0)
         case .failure(let error):
             printErr("캡처 실패: " + error.localizedDescription)
+            Log.shared.write("cli capture failed: \(error.localizedDescription)")
             exit(1)
         }
     }

@@ -110,7 +110,7 @@ final class SettingsViewController: NSViewController {
         #if LATEXSNIP_NO_AI
         let hintText = "AI 없는 빌드입니다 — 온디바이스 Apple Vision만 사용하고 네트워크로 아무것도 보내지 않습니다."
 #else
-        let hintText = "기본은 온디바이스 Apple Vision(네트워크 없음)입니다. 수식 정확도가 필요하면 기기 내 Apple 온디바이스 모델을, 최고 정확도가 필요하면 Codex/OpenAI를 직접 선택하세요."
+        let hintText = "기본은 기기 내 Apple 온디바이스 모델입니다(네트워크 전송 없음, 수식 정확도 높음). AI를 전혀 쓰지 않으려면 Apple Vision을, 최고 정확도가 필요하면 Codex/OpenAI를 직접 선택하세요."
 #endif
         let hint = NSTextField(labelWithString: hintText)
         hint.font = .systemFont(ofSize: 11)

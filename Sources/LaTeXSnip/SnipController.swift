@@ -23,7 +23,7 @@ public final class SnipController {
         guard ScreenCapture.isTrusted else {
             let granted = ScreenCapture.requestPermission()
             Log.shared.write("capture: screen permission missing (request returned \(granted))")
-            HUD.shared.show(granted ? "권한 허용됨 — 앱을 다시 실행하세요" : "화면 기록 권한을 켜야 합니다 (시스템 설정)",
+            HUD.shared.show(granted ? "권한 허용됨 — 메뉴에서 ‘권한 확인 후 재시작’" : "화면 기록 권한을 켜야 합니다 (메뉴 ▸ 권한 요청…)",
                             spinning: false, near: nil, duration: 4)
             return
         }

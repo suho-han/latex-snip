@@ -74,16 +74,19 @@ final class TextFormulaTests: XCTestCase {
 final class BuildVariantTests: XCTestCase {
 
     func testBackendCatalogIsConsistent() {
-        XCTAssertEqual(RecognizerBackend.allCases.first, .vision)
+        XCTAssertEqual(RecognizerBackend.allCases.first, RecognizerBackend.defaultBackend)
         XCTAssertTrue(RecognizerBackend.allCases.contains(.vision))
         XCTAssertFalse(RecognizerBackend.vision.usesExternalService)
+        XCTAssertFalse(RecognizerBackend.defaultBackend.usesExternalService)
 #if LATEXSNIP_NO_AI
         XCTAssertTrue(RecognizerBackend.isAIFreeBuild)
         XCTAssertEqual(RecognizerBackend.allCases, [.vision])
+        XCTAssertEqual(RecognizerBackend.defaultBackend, .vision)
 #else
         XCTAssertFalse(RecognizerBackend.isAIFreeBuild)
         XCTAssertTrue(RecognizerBackend.allCases.contains(.applemodel))
         XCTAssertFalse(RecognizerBackend.applemodel.usesExternalService)
+        XCTAssertEqual(RecognizerBackend.defaultBackend, .applemodel)
 #endif
     }
 }
