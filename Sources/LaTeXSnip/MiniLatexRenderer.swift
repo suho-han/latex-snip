@@ -109,7 +109,7 @@ public enum MiniLatexRenderer {
 
         case .row(let nodes):
             let boxes = nodes.map { layout($0, size: size) }
-            return rowLayout(boxes, spacing: size * 0.06)
+            return rowLayout(boxes, spacing: size * 0.02)
 
         case .frac(let numerator, let denominator):
             let num = layout(numerator, size: size * 0.92)
