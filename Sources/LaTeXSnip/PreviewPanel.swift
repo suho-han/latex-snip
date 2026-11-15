@@ -10,7 +10,11 @@ public final class PreviewPanel {
 
     public init() {}
 
-    public func show(latex: String, near rect: CGRect?, on screen: CGRect?, autoHideAfter: TimeInterval = 8) {
+    public func show(latex: String,
+                     near rect: CGRect?,
+                     on screen: CGRect?,
+                     note: String? = nil,
+                     autoHideAfter: TimeInterval = 8) {
         hideWorkItem?.cancel()
         let panel = ensurePanel()
         renderImage(latex: latex)
@@ -38,14 +42,18 @@ public final class PreviewPanel {
             imageHeight?.constant = 40
         }
 
-        if rendered.unknownCommands.isEmpty {
+        var notes: [String] = []
+        if let note, !note.isEmpty { notes.append(note) }
+        if !rendered.unknownCommands.isEmpty {
+            notes.append("미리보기 근사 — 지원하지 않는 명령: " + rendered.unknownCommands.prefix(6).joined(separator: ", "))
+        }
+        if notes.isEmpty {
             noteLabel.stringValue = ""
             noteLabel.isHidden = true
         } else {
-            noteLabel.stringValue = "미리보기 근사 — 지원하지 않는 명령: " + rendered.unknownCommands.prefix(6).joined(separator: ", ")
+            noteLabel.stringValue = notes.joined(separator: " · ")
             noteLabel.isHidden = false
         }
-
         panel.layoutIfNeeded()
         let size = panel.contentView?.fittingSize ?? CGSize(width: 440, height: 260)
         var origin = CGPoint(x: (screen?.midX ?? 0) - size.width / 2, y: (screen?.midY ?? 0) - size.height / 2)

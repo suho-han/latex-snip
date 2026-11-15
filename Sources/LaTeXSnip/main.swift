@@ -168,9 +168,11 @@ if let path = value(for: "--recognize", in: arguments) {
     let recognizer = RecognizerFactory.make(settings: settings)
     printErr("[latexsnip] backend=\(recognizer.displayName) image=\(image.width)x\(image.height)")
     let started = Date()
-    let result = runBlocking { try await recognizer.recognize(png: png) }
+    let result = runBlocking { try await SnipPipeline.transcribe(png: png, image: cropped, recognizer: recognizer) }
     switch result {
-    case .success(let latex):
+    case .success(let transcription):
+        let latex = transcription.latex
+        if let note = transcription.note { printErr("[latexsnip] note=\(note)") }
         printOut(latex)
         if arguments.contains("--copy") {
             let copied = Clipboard.copy(latex)

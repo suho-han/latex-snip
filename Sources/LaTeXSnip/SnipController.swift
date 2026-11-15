@@ -130,7 +130,8 @@ public final class SnipController {
         Task { @MainActor in
             let started = Date()
             do {
-                let latex = try await SnipPipeline.recognize(png: png, recognizer: recognizer)
+                let transcription = try await SnipPipeline.transcribe(png: png, image: cropped, recognizer: recognizer)
+                let latex = transcription.latex
                 let copied = Clipboard.copy(latex)
                 SettingsStore.shared.remember(latex)
                 self.lastLatex = latex
@@ -138,7 +139,7 @@ public final class SnipController {
                 let elapsed = String(format: "%.1f", Date().timeIntervalSince(started))
                 Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) latex=\(latex)")
                 HUD.shared.hide()
-                self.preview.show(latex: latex, near: rect, on: outcome.screenFrame)
+                self.preview.show(latex: latex, near: rect, on: outcome.screenFrame, note: transcription.note)
             } catch {
                 self.lastError = error.localizedDescription
                 Log.shared.write("recognize failed backend=\(recognizer.displayName): \(error.localizedDescription)")

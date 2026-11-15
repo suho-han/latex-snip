@@ -44,4 +44,38 @@ public enum SnipPipeline {
         guard !latex.isEmpty else { throw RecognizerError.empty("빈 결과") }
         return latex
     }
+
+    public struct Transcription {
+        public let latex: String
+        public let note: String?
+    }
+
+    /// Recognises the crop and, when the image shows a single square root,
+    /// re-reads the region under the bar to pin down the radical's extent.
+    /// The on-device model reliably pulls the following factor into \sqrt{...};
+    /// the radicand-only reading does not have that ambiguity.
+    public static func transcribe(png: Data,
+                                  image: CGImage,
+                                  recognizer: LatexRecognizing) async throws -> Transcription {
+        let latex = try await recognize(png: png, recognizer: recognizer)
+        guard latex.contains("\\sqrt") else {
+            return Transcription(latex: latex, note: nil)
+        }
+        let bars = RadicalDetector.bars(in: image)
+        guard !bars.isEmpty else { return Transcription(latex: latex, note: nil) }
+        guard bars.count == 1 else {
+            Log.shared.write("radical: \(bars.count) bars detected, skipping automatic fix")
+            return Transcription(latex: latex,
+                                 note: "근호가 여러 개라 범위를 자동 교정하지 않았습니다")
+        }
+        guard let rect = RadicalDetector.radicandRect(for: bars[0], in: image),
+              let crop = image.cropping(to: rect),
+              let cropPNG = try? ImageTools.png(crop),
+              let reading = try? await recognizer.recognize(png: cropPNG) else {
+            return Transcription(latex: latex, note: nil)
+        }
+        let outcome = RadicalFixer.apply(latex: latex, radicand: reading)
+        Log.shared.write("radical: bar=\(bars[0].x0)...\(bars[0].x1) radicand=\(reading) applied=\(outcome.applied)")
+        return Transcription(latex: outcome.latex, note: outcome.note)
+    }
 }
