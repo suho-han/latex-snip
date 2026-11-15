@@ -105,6 +105,14 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
 - 메뉴 ▸ **마지막 결과 미리보기**(⌘P): 방금 결과를 다시 렌더해서 보기
 - 에러는 화면 하단 HUD와 `~/Library/Logs/LaTeXSnip.log` 에 남습니다.
 
+## 예시와 실측
+
+`Examples/equations/` 에 **실제 논문 PDF(Zotero 라이브러리)에서 잘라낸 수식 10개**와, 온디바이스 모델의 인식 결과·정답 대조표가 있습니다(`Examples/equations/README.md`). 결과 요약: 8/10 완전 일치, 1개 토큰 누락, 1개 근호 범위 오류.
+
+- 수식 크롭 추출기: `xcrun swift scripts/extract-equations.swift <out-dir> <pdf>...`
+  (200 DPI 래스터화 → Vision OCR 조각 검출 → 세로 병합 → 들여쓰기 기반 디스플레이 수식 판별)
+- 미리보기 렌더러는 위 10개를 모두 `unknown` 경고 없이 그립니다(`\left...\right`는 내용 높이에 맞춰 확대).
+
 ## 인식 엔진
 
 | 백엔드 | 준비물 | 실측 지연 | 네트워크 | 실측 정확도(수식 3종) |

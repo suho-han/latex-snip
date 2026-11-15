@@ -33,7 +33,7 @@ final class MiniLatexTests: XCTestCase {
     }
 
     func testMatrixTwoByTwo() {
-        let parsed = MiniLatex.parse("\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}")
+        let parsed = MiniLatex.parse("\\begin{array} { l l } a & b \\\\ c & d \\end{array}")
         guard case .matrix(let rows) = parsed.root else {
             return XCTFail("expected matrix, got \(parsed.root)")
         }
@@ -44,15 +44,29 @@ final class MiniLatexTests: XCTestCase {
         XCTAssertEqual(rows[1][1], .glyphs("d"))
     }
 
-    func testLeftRightDelimitersAreUnwrapped() {
+    func testLeftRightDelimitersBecomeDelimitedNode() {
         let parsed = MiniLatex.parse("\\left( x \\right)")
         XCTAssertTrue(parsed.unknownCommands.isEmpty, "\(parsed.unknownCommands)")
-        if case .row(let nodes) = parsed.root {
-            XCTAssertEqual(nodes.first, .glyphs("("))
-            XCTAssertEqual(nodes.last, .glyphs(")"))
-        } else {
-            XCTFail("expected row, got \(parsed.root)")
+        XCTAssertEqual(parsed.root, .delimited(.glyphs("("), .glyphs("x"), .glyphs(")")))
+    }
+
+    func testPMatrixCarriesItsOwnDelimiters() {
+        let parsed = MiniLatex.parse("\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}")
+        guard case .delimited(let open, .matrix(let rows), let close) = parsed.root else {
+            return XCTFail("expected delimited matrix, got \(parsed.root)")
         }
+        XCTAssertEqual(open, .glyphs("("))
+        XCTAssertEqual(close, .glyphs(")"))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows[1][1], .glyphs("d"))
+    }
+
+    /// Real papers write systems as \left\{ \begin{array}{rl} ... \right.
+    func testEscapedBracesAndMidRender() {
+        let latex = "\\left\\{ \\begin{array} { r l } & { C _ { b a } = \\{ ( i , j ) \\mid F ^ { a v g } < T _ { b a } \\} } \\\\ & { C _ { a m } } \\end{array} \\right."
+        let output = MiniLatexRenderer.render(latex)
+        XCTAssertTrue(output.unknownCommands.isEmpty, "\(output.unknownCommands)")
+        XCTAssertNotNil(output.image)
     }
 
     func testTextCommandKeepsText() {

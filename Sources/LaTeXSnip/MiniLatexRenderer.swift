@@ -210,24 +210,15 @@ public enum MiniLatexRenderer {
             let rowHeights = laidRows.map { $0.map { $0.size.height }.max() ?? 0 }
             let contentWidth = columnWidths.reduce(0, +) + cellGap * CGFloat(max(0, columnCount - 1))
             let contentHeight = rowHeights.reduce(0, +) + rowGap * CGFloat(max(0, laidRows.count - 1))
-            let parenWidth = size * 0.42
-            let width = contentWidth + parenWidth * 2
+            let width = contentWidth
             let ascent = contentHeight
             let descent: CGFloat = size * 0.1
 
             return Laid(width: width, ascent: ascent, descent: descent) { context, origin in
-                let parenSize = max(size, contentHeight * 1.25)
-                let open = glyphBox("(", size: parenSize)
-                let close = glyphBox(")", size: parenSize)
-                open.draw(context, CGPoint(x: origin.x,
-                                           y: origin.y + descent + (contentHeight - open.size.height) / 2))
-                close.draw(context, CGPoint(x: origin.x + width - parenWidth,
-                                            y: origin.y + descent + (contentHeight - close.size.height) / 2))
-
                 var y = origin.y + descent + contentHeight
                 for (rowIndex, row) in laidRows.enumerated() {
                     y -= rowHeights[rowIndex]
-                    var x = origin.x + parenWidth
+                    var x = origin.x
                     for (column, cell) in row.enumerated() {
                         let offset = (columnWidths[column] - cell.width) / 2
                         let vertical = (rowHeights[rowIndex] - cell.size.height) / 2
@@ -235,6 +226,38 @@ public enum MiniLatexRenderer {
                         x += columnWidths[column] + cellGap
                     }
                     y -= rowGap
+                }
+            }
+
+        case .delimited(let open, let body, let close):
+            let inner = layout(body, size: size, style: style)
+            func scaledDelimiter(_ node: LatexNode) -> Laid {
+                let probe = layout(node, size: size, style: style)
+                guard probe.width > 0.01 else { return probe }
+                let factor = min(3.6, max(1, (inner.size.height * 1.08) / max(probe.size.height, 1)))
+                return factor > 1.03 ? layout(node, size: size * factor, style: style) : probe
+            }
+            let openBox = scaledDelimiter(open)
+            let closeBox = scaledDelimiter(close)
+            let hasOpen = openBox.width > 0.01
+            let hasClose = closeBox.width > 0.01
+            let gap = size * 0.06
+            let width = inner.width
+                + (hasOpen ? openBox.width + gap : 0)
+                + (hasClose ? closeBox.width + gap : 0)
+            let ascent = max(inner.ascent, max(openBox.ascent, closeBox.ascent))
+            let descent = max(inner.descent, max(openBox.descent, closeBox.descent))
+            return Laid(width: width, ascent: ascent, descent: descent) { context, origin in
+                let contentCenter = origin.y + descent - inner.descent + inner.size.height / 2
+                var x = origin.x
+                if hasOpen {
+                    openBox.draw(context, CGPoint(x: x, y: contentCenter - openBox.size.height / 2))
+                    x += openBox.width + gap
+                }
+                inner.draw(context, CGPoint(x: x, y: origin.y + descent - inner.descent))
+                x += inner.width + gap
+                if hasClose {
+                    closeBox.draw(context, CGPoint(x: x, y: contentCenter - closeBox.size.height / 2))
                 }
             }
 
@@ -254,9 +277,9 @@ public enum MiniLatexRenderer {
 
         case .accent(let kind, let body):
             let inner = layout(body, size: size, style: style)
-            let lift = size * 0.02
             if kind == .overline {
                 let thickness = max(1, size * 0.05)
+                let lift = size * 0.02
                 let width = inner.width
                 return Laid(width: width, ascent: inner.ascent + lift + thickness, descent: inner.descent) { context, origin in
                     inner.draw(context, origin)

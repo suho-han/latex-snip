@@ -11,6 +11,8 @@ public indirect enum LatexNode: Equatable {
     case sqrt(LatexNode)
     case script(LatexNode, sup: LatexNode?, sub: LatexNode?)
     case matrix([[LatexNode]])
+    /// \left( ... \right) and pmatrix/bmatrix delimiters
+    case delimited(LatexNode, LatexNode, LatexNode)
     /// \mathbf, \mathrm, \mathcal, \mathit, \text …
     case style(LatexStyle, LatexNode)
     /// \hat, \bar, \tilde, \vec, \dot, \overline
@@ -66,6 +68,7 @@ public enum MiniLatex {
         "forall": "\u{2200}", "exists": "\u{2203}", "neg": "\u{00AC}",
         "cdots": "\u{22EF}", "ldots": "\u{2026}", "dots": "\u{2026}",
         "langle": "\u{27E8}", "rangle": "\u{27E9}",
+        "mid": "|", "colon": ":",
         "lbrace": "{", "rbrace": "}", "vert": "|", "Vert": "\u{2016}",
         "lfloor": "\u{230A}", "rfloor": "\u{230B}", "lceil": "\u{2308}", "rceil": "\u{2309}",
         "quad": "\u{2003}", "qquad": "\u{2003}\u{2003}",
@@ -236,6 +239,15 @@ public enum MiniLatex {
             guard let character = peek() else { return .glyphs("") }
             if character == "\\" {
                 index += 1
+                if let next = peek(), !next.isLetter {
+                    // escaped delimiters such as \{ \} \| \langle
+                    index += 1
+                    switch next {
+                    case "{": return .glyphs("{")
+                    case "}": return .glyphs("}")
+                    default: return .glyphs(String(next))
+                    }
+                }
                 let name = readCommand()
                 if let glyph = MiniLatex.symbolMap[name] { return .glyphs(glyph) }
                 switch name {
@@ -310,9 +322,9 @@ public enum MiniLatex {
                     index += 1
                     _ = readCommand()
                     let close = parseDelimiter()
-                    return .row([open, trimEdges(body), close])
+                    return .delimited(open, trimEdges(body), close)
                 }
-                return .row([open, trimEdges(body)])
+                return .delimited(open, trimEdges(body), .glyphs(""))
             case "begin":
                 return parseEnvironment()
             case "end":
@@ -374,7 +386,16 @@ public enum MiniLatex {
             if !(currentRow.count == 1 && isBlank(currentRow[0])) {
                 rows.append(currentRow)
             }
-            return .matrix(rows)
+            let content = LatexNode.matrix(rows)
+            // pmatrix/bmatrix/vmatrix carry their own delimiters; plain array
+            // and matrix do not (\left...\right supplies them if present).
+            switch environment {
+            case "pmatrix": return .delimited(.glyphs("("), content, .glyphs(")"))
+            case "bmatrix": return .delimited(.glyphs("["), content, .glyphs("]"))
+            case "vmatrix": return .delimited(.glyphs("|"), content, .glyphs("|"))
+            case "Bmatrix": return .delimited(.glyphs("{"), content, .glyphs("}"))
+            default: return content
+            }
         }
 
         private func trimEdges(_ node: LatexNode) -> LatexNode {
