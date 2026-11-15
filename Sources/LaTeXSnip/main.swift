@@ -94,6 +94,57 @@ if arguments.contains("--selftest") {
     exit(SelfTest.run() ? 0 : 1)
 }
 
+if arguments.contains("--demo-ui") {
+    // Smoke test for the two new UI surfaces: the Proceed/Retake/Cancel bar and
+    // the rendered-LaTeX preview. They are shown for a couple of seconds.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let latex = value(for: "--latex", in: arguments)
+        ?? "\\frac{-b \\pm \\sqrt{b^{2} - 4ac}}{2a}"
+    let screen = NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let rect = CGRect(x: screen.midX - 160, y: screen.midY - 60, width: 320, height: 120)
+
+    let bar = SelectionActionBar()
+    bar.show(near: rect, on: screen) { action in
+        printOut("actionbar: chose \(action)")
+        exit(0)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        bar.hide()
+        let preview = PreviewPanel()
+        preview.show(latex: latex, near: rect, on: screen, autoHideAfter: 2.5)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            preview.hide()
+            printOut("demo-ui: action bar + preview opened without crashing")
+            exit(0)
+        }
+    }
+    app.run()
+}
+
+if let path = value(for: "--render", in: arguments) {
+    // Renders the mini-LaTeX preview of an expression to a PNG (used by tests
+    // and by manual visual checks of the preview renderer).
+    let latex = value(for: "--latex", in: arguments) ?? Clipboard.read() ?? ""
+    guard !latex.isEmpty else {
+        printErr("--latex <tex> 또는 클립보드에 LaTeX가 필요합니다")
+        exit(2)
+    }
+    let output = MiniLatexRenderer.render(latex, baseSize: 32, maxWidth: 1200, scale: 2)
+    guard let image = output.image else {
+        printErr("렌더 실패")
+        exit(1)
+    }
+    do {
+        try ImageTools.writePNG(image, to: URL(fileURLWithPath: path))
+        printOut("saved \(path) \(image.width)x\(image.height) unknown=\(output.unknownCommands.joined(separator: ","))")
+        exit(0)
+    } catch {
+        printErr("저장 실패: " + error.localizedDescription)
+        exit(1)
+    }
+}
+
 if let path = value(for: "--recognize", in: arguments) {
     let url = URL(fileURLWithPath: path)
     guard let image = try? ImageTools.loadImage(url) else {
@@ -185,14 +236,15 @@ if let path = value(for: "--demo-overlay", in: arguments) {
 
     HUD.shared.show("오버레이 테스트 — " + String(Int(seconds)) + "초", spinning: false, near: nil, duration: seconds)
     let overlay = SelectionOverlayController()
-    overlay.begin(captures: [displayID: image]) { outcome in
-        if let outcome {
-            printOut("overlay: selected \(outcome.selectionInPoints) on \(outcome.image.width)x\(outcome.image.height) capture")
-        } else {
-            printOut("overlay: cancelled")
-        }
-        exit(0)
-    }
+    overlay.begin(captures: [displayID: image],
+                  onSelect: { outcome in
+                      printOut("overlay: selected \(outcome.selectionInPoints) on \(outcome.image.width)x\(outcome.image.height) capture")
+                      exit(0)
+                  },
+                  onCancel: {
+                      printOut("overlay: cancelled")
+                      exit(0)
+                  })
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
         HUD.shared.hide()
         printOut("overlay: opened without crashing — closing after " + String(Int(seconds)) + "s")

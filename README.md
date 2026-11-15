@@ -13,7 +13,9 @@ Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다
 3. **선택**: 첫 클릭이 한쪽 모서리, 두 번째 클릭이 반대쪽 모서리입니다(드래그 선택도 동작). `Esc` 로 취소.
    클릭 좌표(포인트) → 캡처 픽셀 좌표 변환은 `CropGeometry` 가 담당하고 단위 테스트로 고정되어 있습니다.
 4. **인식**: 크롭한 PNG에서 LaTeX 한 줄을 뽑습니다. 기본값은 **Apple 온디바이스 모델**(FoundationModels, 기기 안에서만 실행) — 네트워크로 아무것도 보내지 않습니다. AI를 전혀 쓰지 않으려면 `vision`, 최고 정확도가 필요하면 `codex`/`openai`를 직접 고릅니다.
-5. **복사**: `LatexSanitizer` 가 코드펜스·`$$`·`\documentclass` 같은 포장을 벗겨내고 `NSPasteboard` 에 넣습니다.
+5. **확인/재촬영**: 선택이 끝나면 그 아래에 `✅ Proceed` / `🔄 Retake` / `❌ Cancel` 바가 뜹니다 (Enter / R / Esc).
+6. **복사**: `LatexSanitizer` 가 코드펜스·`$`·`\documentclass` 같은 포장을 벗겨내고 `NSPasteboard` 에 넣습니다.
+7. **미리보기**: 복사 직후 결과 LaTeX를 미니 LaTeX 렌더러로 그린 이미지를 띄웁니다(8초 뒤 자동 닫힘).
 
 ## 설치
 
@@ -93,7 +95,13 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
 - **설정…** — 인식 엔진 / codex 경로 / 모델 / API 키 / **단축키 다시 지정** / 프롬프트
 - **화면 기록 권한 요청…**, **로그 열기**
 
-첫 클릭 뒤에는 노란 십자 안내선이, 영역이 잡히면 크기 배지가 표시됩니다. 에러는 화면 하단 HUD와 `~/Library/Logs/LaTeXSnip.log` 에 남습니다.
+첫 클릭 뒤에는 노란 십자 안내선이, 영역이 잡히면 크기 배지가 표시됩니다.
+
+- **Proceed**(Enter): 변환 → 클립보드 복사 → 렌더 미리보기
+- **Retake**(R): 방금 선택을 버리고 화면을 다시 캡처해 재선택
+- **Cancel**(Esc): 아무것도 하지 않고 종료
+- 메뉴 ▸ **마지막 결과 미리보기**(⌘P): 방금 결과를 다시 렌더해서 보기
+- 에러는 화면 하단 HUD와 `~/Library/Logs/LaTeXSnip.log` 에 남습니다.
 
 ## 인식 엔진
 
@@ -117,6 +125,8 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
     LaTeXSnip --compose-screen formula.png out.png --canvas 2880x1800 --place 640,420
     LaTeXSnip --capture screen.png [--display <id>]
     LaTeXSnip --demo-overlay formula.png --timeout 3
+    LaTeXSnip --render out.png --latex "\frac{1}{2}"   # 미리보기 렌더러로 PNG 생성
+    LaTeXSnip --demo-ui                              # 액션바/미리보기 패널 스모크 테스트
     LaTeXSnip --permission | --selftest | --version | --help
     LaTeXSnip --backend vision|applemodel|openai|codex --prompt "..."
     LaTeXSnip --backends                            # 이 빌드가 제공하는 엔진 목록
@@ -141,8 +151,12 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
       HUD.swift               상태 버블
       SettingsWindow.swift    설정 창 + 단축키 레코더
       Diagnostics.swift       cdhash/designated requirement 진단 (권한 문제 추적)
+      SelectionActionBar.swift ✅ Proceed / 🔄 Retake / ❌ Cancel 바
+      PreviewPanel.swift      복사 후 렌더 미리보기 패널
+      MiniLatex.swift         미니 LaTeX 파서 (frac/sqrt/script/matrix/기호)
+      MiniLatexRenderer.swift 미니 LaTeX → CGImage 레이아웃/렌더
       SelfTest.swift          --selftest
-    Tests/LaTeXSnipTests/     30개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식)
+    Tests/LaTeXSnipTests/     41개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX)
     scripts/                  build-app.sh, install.sh, make-icon.sh
     packaging/                cask 템플릿
 
@@ -160,6 +174,7 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
 - `vision`(비-AI 경로)은 실제 논문 수식을 거의 옮기지 못합니다(측정 0/3). 기본값인 `applemodel`은 기기 안에서 3/3, 최고 정확도는 `codex`.
 - 수식 이미지·프롬프트는 선택한 백엔드(OpenAI/Codex)로 전송됩니다. 오프라인만 쓰려면 `vision` (정확도 낮음).
 - Developer ID가 없으므로 `spctl --assess` 는 실패합니다. 이는 정상이며 quarantine이 없는 설치 경로(Homebrew/스크립트)에서는 실행에 영향이 없습니다.
+- 미리보기는 TeX가 아니라 **미니 LaTeX 렌더러**입니다. 지원: `\frac`, `\sqrt`, `^{}`/`_{}`, `\left(\right)`, `pmatrix`/`array`, 그리스 문자·연산자 기호. 모르는 명령은 빨간 대체 표시와 경고 문구로 알려줍니다(정확한 조판은 아닙니다).
 
 ## 라이선스
 

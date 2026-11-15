@@ -3,9 +3,10 @@ import CoreGraphics
 
 /// Two-click rectangle selection drawn on top of a frozen screenshot.
 ///
-/// Interaction: first click anchors one corner, the rubber band follows the
-/// pointer, the second click confirms. Escape cancels. A press-drag-release
-/// also works, for people who expect the classic screenshot gesture.
+/// Flow: first click anchors one corner, the rubber band follows the pointer,
+/// the second click selects. Escape cancels. A press-drag-release also works.
+/// After a selection the overlay stays on screen (frozen) so the caller can put
+/// a Proceed/Retake/Cancel bar on top of it; dismiss() closes everything.
 public final class SelectionOverlayController {
 
     public struct Outcome {
@@ -15,14 +16,18 @@ public final class SelectionOverlayController {
     }
 
     private var windows: [SelectionWindow] = []
-    private var completion: ((Outcome?) -> Void)?
-    private var finished = false
+    private var onSelectClosure: ((Outcome) -> Void)?
+    private var onCancelClosure: (() -> Void)?
+    private var settled = false
 
     public init() {}
 
-    public func begin(captures: [CGDirectDisplayID: CGImage], completion: @escaping (Outcome?) -> Void) {
-        self.completion = completion
-        finished = false
+    public func begin(captures: [CGDirectDisplayID: CGImage],
+                      onSelect: @escaping (Outcome) -> Void,
+                      onCancel: @escaping () -> Void) {
+        self.onSelectClosure = onSelect
+        self.onCancelClosure = onCancel
+        settled = false
 
         for screen in NSScreen.screens {
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { continue }
@@ -32,16 +37,17 @@ public final class SelectionOverlayController {
             let window = SelectionWindow(screen: screen)
             let view = SelectionView(image: image, viewSize: screen.frame.size)
             view.onFinish = { [weak self] rect in
-                self?.finish(Outcome(image: image, selectionInPoints: rect, screenFrame: screen.frame))
+                guard let self else { return }
+                self.settle(Outcome(image: image, selectionInPoints: rect, screenFrame: screen.frame))
             }
-            view.onCancel = { [weak self] in self?.finish(nil) }
+            view.onCancel = { [weak self] in self?.settle(nil) }
             window.contentView = view
             window.setFrame(screen.frame, display: true)
             windows.append(window)
         }
 
         guard !windows.isEmpty else {
-            finish(nil)
+            settle(nil)
             return
         }
 
@@ -53,16 +59,39 @@ public final class SelectionOverlayController {
         Log.shared.write("overlay: opened \(windows.count) selection window(s)")
     }
 
-    private func finish(_ outcome: Outcome?) {
-        guard !finished else { return }
-        finished = true
+    /// Closes every overlay window (call after Proceed/Retake/Cancel).
+    public func dismiss() {
         for window in windows {
             window.orderOut(nil)
         }
         windows.removeAll()
-        let block = completion
-        completion = nil
-        block?(outcome)
+        onSelectClosure = nil
+        onCancelClosure = nil
+    }
+
+    private func settle(_ outcome: Outcome?) {
+        guard !settled else { return }
+        settled = true
+
+        // Freeze the picture: keep the frozen screenshot + selection visible but
+        // stop accepting clicks so the action bar is usable.
+        for window in windows {
+            window.ignoresMouseEvents = true
+            if let view = window.contentView as? SelectionView {
+                view.isLocked = true
+                view.needsDisplay = true
+            }
+        }
+
+        if let outcome {
+            Log.shared.write("selection: \(Int(outcome.selectionInPoints.width))x\(Int(outcome.selectionInPoints.height))pt ready for action")
+            onSelectClosure?(outcome)
+        } else {
+            Log.shared.write("selection: cancelled")
+            let closure = onCancelClosure
+            dismiss()
+            closure?()
+        }
     }
 }
 
@@ -85,6 +114,7 @@ final class SelectionWindow: NSWindow {
 final class SelectionView: NSView {
     var onFinish: ((CGRect) -> Void)?
     var onCancel: (() -> Void)?
+    var isLocked = false
 
     private let image: CGImage
     private let viewSize: CGSize
@@ -92,6 +122,7 @@ final class SelectionView: NSView {
     private var cursor: CGPoint = .zero
     private var trackingArea: NSTrackingArea?
     private var dragOrigin: CGPoint?
+    private var lockedSelection: CGRect?
 
     init(image: CGImage, viewSize: CGSize) {
         self.image = image
@@ -119,6 +150,7 @@ final class SelectionView: NSView {
     }
 
     private var selectionRect: CGRect? {
+        if let lockedSelection { return lockedSelection }
         guard let anchor else { return nil }
         return CropGeometry.rect(from: anchor, to: cursor)
     }
@@ -128,20 +160,22 @@ final class SelectionView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
-        // frozen screenshot as background
         context.saveGState()
         context.translateBy(x: 0, y: bounds.height)
         context.scaleBy(x: 1, y: -1)
         context.draw(image, in: CGRect(origin: .zero, size: bounds.size))
         context.restoreGState()
 
-        // dim everything, then punch the selection out
         NSColor.black.withAlphaComponent(0.35).setFill()
-        bounds.fill()
+        NSBezierPath(rect: bounds).fill()
 
         if let rect = selectionRect, rect.width > 0, rect.height > 0 {
-            NSColor.clear.setFill()
-            rect.fill(using: .copy)
+            if let context = NSGraphicsContext.current?.cgContext {
+                context.saveGState()
+                context.setBlendMode(.copy)
+                context.clear(rect)
+                context.restoreGState()
+            }
 
             NSColor.controlAccentColor.setStroke()
             let path = NSBezierPath(rect: rect)
@@ -150,7 +184,6 @@ final class SelectionView: NSView {
 
             drawSizeBadge(for: rect)
         } else if let anchor {
-            // crosshair helper lines for the first corner
             NSColor.systemYellow.withAlphaComponent(0.9).setStroke()
             let path = NSBezierPath()
             path.move(to: CGPoint(x: 0, y: anchor.y))
@@ -186,17 +219,16 @@ final class SelectionView: NSView {
     // MARK: - Mouse
 
     override func mouseMoved(with event: NSEvent) {
-        guard anchor != nil else { return }
+        guard !isLocked, anchor != nil else { return }
         cursor = convert(event.locationInWindow, from: nil)
         needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard !isLocked else { return }
         let point = convert(event.locationInWindow, from: nil)
         if let anchor {
-            // second click completes the rectangle
             cursor = point
-            _ = anchor
             finish(with: CropGeometry.rect(from: anchor, to: point))
             return
         }
@@ -207,24 +239,24 @@ final class SelectionView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard anchor != nil else { return }
+        guard !isLocked, anchor != nil else { return }
         cursor = convert(event.locationInWindow, from: nil)
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let anchor, let dragOrigin else { return }
+        guard !isLocked, let anchor, let dragOrigin else { return }
         let point = convert(event.locationInWindow, from: nil)
         let distance = hypot(point.x - dragOrigin.x, point.y - dragOrigin.y)
         if distance > 4 {
-            // classic press-drag-release gesture
             finish(with: CropGeometry.rect(from: anchor, to: point))
         }
         self.dragOrigin = nil
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { // escape
+        guard !isLocked else { return }
+        if event.keyCode == 53 {
             onCancel?()
             return
         }
@@ -237,6 +269,8 @@ final class SelectionView: NSView {
             NSSound.beep()
             return
         }
+        lockedSelection = rect
+        needsDisplay = true
         onFinish?(rect)
     }
 }

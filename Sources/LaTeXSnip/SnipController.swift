@@ -2,16 +2,21 @@ import Foundation
 import AppKit
 import CoreGraphics
 
-/// Orchestrates one snip: freeze the screens, let the user pick a rectangle,
-/// recognise the formula and put the LaTeX on the clipboard.
+/// Orchestrates one snip:
+/// hotkey -> freeze capture -> two-click selection -> Proceed/Retake/Cancel
+/// -> recognise -> clipboard + rendered LaTeX preview.
 public final class SnipController {
     public static let shared = SnipController()
 
     public private(set) var lastLatex: String?
     public private(set) var lastError: String?
+    public private(set) var lastSelectionScreenRect: CGRect?
+    public private(set) var lastScreenFrame: CGRect?
 
-    private var busy = false
+    private let actionBar = SelectionActionBar()
+    private let preview = PreviewPanel()
     private var overlay: SelectionOverlayController?
+    private var busy = false
 
     private init() {}
 
@@ -20,7 +25,23 @@ public final class SnipController {
             HUD.shared.show("이미 진행 중입니다", spinning: false, near: nil, duration: 1.2)
             return
         }
+        busy = true
+        startCapture()
+    }
+
+    public func showLastPreview() {
+        guard let latex = lastLatex else {
+            HUD.shared.show("아직 변환한 수식이 없습니다", spinning: false, near: nil, duration: 1.5)
+            return
+        }
+        preview.show(latex: latex, near: lastSelectionScreenRect, on: lastScreenFrame)
+    }
+
+    // MARK: - Flow
+
+    private func startCapture() {
         guard ScreenCapture.isTrusted else {
+            busy = false
             let granted = ScreenCapture.requestPermission()
             Log.shared.write("capture: screen permission missing (request returned \(granted))")
             HUD.shared.show(granted ? "권한 허용됨 — 메뉴에서 ‘권한 확인 후 재시작’" : "화면 기록 권한을 켜야 합니다 (메뉴 ▸ 권한 요청…)",
@@ -28,7 +49,6 @@ public final class SnipController {
             return
         }
 
-        busy = true
         Task { @MainActor in
             let captures = await ScreenCapture.captureAllDisplays()
             guard !captures.isEmpty else {
@@ -38,27 +58,55 @@ public final class SnipController {
                 return
             }
 
+            self.preview.hideIfVisible()
             let overlay = SelectionOverlayController()
             self.overlay = overlay
-            overlay.begin(captures: captures) { [weak self] outcome in
-                guard let self else { return }
-                self.overlay = nil
-                guard let outcome else {
-                    self.busy = false
-                    HUD.shared.hide()
-                    Log.shared.write("selection: cancelled")
-                    return
-                }
-                self.process(outcome)
+            overlay.begin(captures: captures,
+                          onSelect: { [weak self] outcome in self?.awaitAction(outcome) },
+                          onCancel: { [weak self] in
+                              self?.overlay = nil
+                              self?.finishFlow()
+                          })
+        }
+    }
+
+    private func awaitAction(_ outcome: SelectionOverlayController.Outcome) {
+        let rect = screenRect(for: outcome)
+        actionBar.show(near: rect, on: outcome.screenFrame) { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .proceed:
+                self.closeOverlay()
+                self.recognize(outcome)
+            case .retake:
+                self.closeOverlay()
+                Log.shared.write("action: retake")
+                self.startCapture()
+            case .cancel:
+                self.closeOverlay()
+                HUD.shared.hide()
+                Log.shared.write("action: cancel")
+                self.finishFlow()
             }
         }
     }
 
-    private func process(_ outcome: SelectionOverlayController.Outcome) {
-        let hudRect = CGRect(x: outcome.screenFrame.minX + outcome.selectionInPoints.minX,
-                             y: outcome.screenFrame.maxY - outcome.selectionInPoints.maxY,
-                             width: outcome.selectionInPoints.width,
-                             height: outcome.selectionInPoints.height)
+    private func closeOverlay() {
+        overlay?.dismiss()
+        overlay = nil
+    }
+
+    private func screenRect(for outcome: SelectionOverlayController.Outcome) -> CGRect {
+        CGRect(x: outcome.screenFrame.minX + outcome.selectionInPoints.minX,
+               y: outcome.screenFrame.maxY - outcome.selectionInPoints.maxY,
+               width: outcome.selectionInPoints.width,
+               height: outcome.selectionInPoints.height)
+    }
+
+    private func recognize(_ outcome: SelectionOverlayController.Outcome) {
+        let rect = screenRect(for: outcome)
+        lastSelectionScreenRect = rect
+        lastScreenFrame = outcome.screenFrame
 
         let cropped: CGImage
         let png: Data
@@ -69,14 +117,14 @@ public final class SnipController {
                                                     margin: SettingsStore.shared.expandMargin)
             png = try ImageTools.png(cropped)
         } catch {
-            busy = false
             lastError = error.localizedDescription
-            HUD.shared.show(error.localizedDescription, spinning: false, near: hudRect, duration: 2.5)
+            HUD.shared.show(error.localizedDescription, spinning: false, near: rect, duration: 2.5)
+            finishFlow()
             return
         }
 
         Log.shared.write("selection: \(Int(outcome.selectionInPoints.width))x\(Int(outcome.selectionInPoints.height))pt -> crop \(cropped.width)x\(cropped.height)px")
-        HUD.shared.show("수식 인식 중…", spinning: true, near: hudRect)
+        HUD.shared.show("수식 인식 중…", spinning: true, near: rect)
 
         let recognizer = RecognizerFactory.make()
         Task { @MainActor in
@@ -89,16 +137,21 @@ public final class SnipController {
                 self.lastError = nil
                 let elapsed = String(format: "%.1f", Date().timeIntervalSince(started))
                 Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) latex=\(latex)")
-                HUD.shared.show(copied ? "LaTeX 복사됨" : "복사 실패", spinning: false, near: hudRect, duration: 1.4)
+                HUD.shared.hide()
+                self.preview.show(latex: latex, near: rect, on: outcome.screenFrame)
             } catch {
                 self.lastError = error.localizedDescription
                 Log.shared.write("recognize failed backend=\(recognizer.displayName): \(error.localizedDescription)")
                 let short = error.localizedDescription.count > 80
                     ? String(error.localizedDescription.prefix(80)) + "…"
                     : error.localizedDescription
-                HUD.shared.show("실패: " + short, spinning: false, near: hudRect, duration: 4)
+                HUD.shared.show("실패: " + short, spinning: false, near: rect, duration: 4)
             }
-            self.busy = false
+            self.finishFlow()
         }
+    }
+
+    private func finishFlow() {
+        busy = false
     }
 }

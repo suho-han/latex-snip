@@ -92,6 +92,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             lastItem.target = self
             lastItem.toolTip = last
             menu.addItem(lastItem)
+
+            let previewItem = NSMenuItem(title: "마지막 결과 미리보기", action: #selector(previewLastAction), keyEquivalent: "p")
+            previewItem.target = self
+            menu.addItem(previewItem)
         }
         if let error = SnipController.shared.lastError {
             let errorItem = NSMenuItem(title: "최근 오류: " + String(error.prefix(48)),
@@ -202,6 +206,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         if let last = SnipController.shared.lastLatex {
             Clipboard.copy(last)
         }
+    }
+
+    @objc private func previewLastAction() {
+        SnipController.shared.showLastPreview()
     }
 
     @objc private func copyHistoryAction(_ sender: NSMenuItem) {
