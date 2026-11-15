@@ -31,7 +31,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip                      메뉴 막대 앱으로 실행 (단축키 ⌃⌥⌘L)
   LaTeXSnip --recognize <png>    이미지 파일을 LaTeX로 변환해 표준출력 (--copy 로 클립보드 복사)
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
-  LaTeXSnip --backend <name>     codex | openai | vision (일회성 override)
+  LaTeXSnip --backend <name>     codex | openai (일회성 override, 기본은 온디바이스)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
   LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
@@ -58,7 +58,12 @@ if arguments.contains("--version") {
     exit(0)
 }
 
-if let backendName = value(for: "--backend", in: arguments), let backend = RecognizerBackend(rawValue: backendName) {
+if let backendName = value(for: "--backend", in: arguments) {
+    guard let backend = RecognizerBackend(rawValue: backendName) else {
+        let names = RecognizerBackend.allCases.map { $0.rawValue }.joined(separator: " | ")
+        printErr("알 수 없는 백엔드: \(backendName) (사용 가능: \(names))")
+        exit(2)
+    }
     SettingsStore.Overrides.backend = backend
 }
 
@@ -87,7 +92,7 @@ if arguments.contains("--permission") {
 }
 
 if arguments.contains("--backends") {
-    printOut("build: \(RecognizerBackend.isAIFreeBuild ? "ai-free" : "full") (\(RecognizerBackend.allCases.count) backends)")
+    printOut("backends: \(RecognizerBackend.allCases.count)")
     for backend in RecognizerBackend.allCases {
         let external = backend.usesExternalService ? "network" : "on-device"
         printOut("  \(backend.rawValue)\t\(external)\t\(backend.title)")

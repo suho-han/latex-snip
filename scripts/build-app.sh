@@ -14,19 +14,8 @@ BUNDLE_ID="dev.suhohan.LaTeXSnip"
 APP="$ROOT/dist/LaTeXSnip.app"
 XC="/usr/bin/xcrun"
 
-# LATEXSNIP_NO_AI=1 builds a binary with no AI/network backend at all (only the
-# on-device Apple Vision path). A separate scratch dir keeps both variants cached.
-NO_AI="0"
-if [ -n "$LATEXSNIP_NO_AI" ]; then NO_AI="$LATEXSNIP_NO_AI"; fi
 BUILD_FLAGS=""
 VARIANT_SUFFIX=""
-AI_FLAG="false"
-if [ "$NO_AI" = "1" ]; then
-  BUILD_FLAGS="-Xswiftc -DLATEXSNIP_NO_AI --scratch-path $ROOT/.build-noai"
-  VARIANT_SUFFIX="-noai"
-  AI_FLAG="true"
-fi
-echo "==> variant: ai-free=$AI_FLAG"
 
 echo "==> swift build -c release"
 "$XC" swift build -c release --product LaTeXSnip $BUILD_FLAGS
@@ -82,8 +71,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <true/>
     <key>NSHumanReadableCopyright</key>
     <string>MIT License</string>
-    <key>LaTeXSnipAIFree</key>
-    <$AI_FLAG/>
 </dict>
 </plist>
 PLIST

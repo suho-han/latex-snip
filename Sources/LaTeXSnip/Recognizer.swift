@@ -1,8 +1,7 @@
 import Foundation
 import CoreGraphics
 import ImageIO
-import Vision
-#if canImport(FoundationModels) && !LATEXSNIP_NO_AI
+#if canImport(FoundationModels)
 import FoundationModels
 #endif
 
@@ -27,10 +26,6 @@ public protocol LatexRecognizing {
 
 public enum RecognizerFactory {
     public static func make(settings: SettingsStore = .shared) -> LatexRecognizing {
-#if LATEXSNIP_NO_AI
-        // AI-free build: only the on-device text OCR path exists in this binary.
-        return VisionTextRecognizer()
-#else
         switch settings.backend {
         case .applemodel:
             return AppleOnDeviceRecognizer(prompt: settings.prompt)
@@ -43,16 +38,12 @@ public enum RecognizerFactory {
                 model: settings.openAIModel,
                 prompt: settings.prompt
             )
-        case .vision:
-            return VisionTextRecognizer()
         }
-#endif
     }
 }
 
 // MARK: - Codex CLI (uses an existing ChatGPT/Codex login, no API key)
 
-#if !LATEXSNIP_NO_AI
 public struct CodexCLIRecognizer: LatexRecognizing {
     public let codexPath: String
     public let prompt: String
@@ -225,11 +216,8 @@ public struct OpenAIVisionRecognizer: LatexRecognizing {
     }
 }
 
-#endif
 
 // MARK: - Apple on-device model (FoundationModels, no network)
-
-#if !LATEXSNIP_NO_AI
 
 /// Runs Apple's on-device model (Apple Intelligence) with the crop attached as
 /// an image. Everything stays on the machine; no API key, no network call.
@@ -278,41 +266,3 @@ public struct AppleOnDeviceRecognizer: LatexRecognizing {
     }
 }
 
-#endif
-
-// MARK: - Apple Vision text recognition (offline, no AI, no network)
-
-public struct VisionTextRecognizer: LatexRecognizing {
-    public var displayName: String { "apple-vision" }
-
-    public init() {}
-
-    public func recognize(png: Data) async throws -> String {
-        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw RecognizerError.failed("PNG를 디코딩할 수 없습니다.")
-        }
-
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["en-US"]
-
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            throw RecognizerError.failed("Vision 요청 실패: \(error.localizedDescription)")
-        }
-
-        let tokens = (request.results ?? []).compactMap { observation -> TextToken? in
-            guard let candidate = observation.topCandidates(1).first else { return nil }
-            return TextToken(text: candidate.string, box: observation.boundingBox)
-        }
-        let latex = TextFormula.latex(from: tokens)
-        guard !latex.isEmpty else {
-            throw RecognizerError.empty("Vision이 글자를 찾지 못했습니다. (AI 없는 경로는 텍스트만 읽습니다)")
-        }
-        return latex
-    }
-}

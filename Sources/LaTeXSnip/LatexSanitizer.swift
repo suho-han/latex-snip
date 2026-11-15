@@ -1,6 +1,6 @@
 import Foundation
 
-/// Turns whatever a vision model (or an OCR fallback) produced into a single
+/// Turns whatever the recogniser produced into a single
 /// clean LaTeX expression that can be pasted straight into a document.
 public enum LatexSanitizer {
 

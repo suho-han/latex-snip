@@ -5,54 +5,29 @@ public enum RecognizerBackend: String, CaseIterable {
 
     public static let version = "0.1.0"
 
-    /// True when this binary was compiled without any AI backend.
-    public static var isAIFreeBuild: Bool {
-#if LATEXSNIP_NO_AI
-        return true
-#else
-        return false
-#endif
-    }
-
-    /// On-device default: Apple Vision text recognition, no network at all.
-    case vision
+    /// Default: Apple's on-device model. Nothing leaves the machine.
     case applemodel
     case openai
     case codex
 
     public var title: String {
         switch self {
-        case .vision: return "Apple Vision (온디바이스 OCR·비AI)"
         case .applemodel: return "Apple 온디바이스 모델 (기본·기기 내 AI)"
         case .openai: return "OpenAI API (키·선택)"
         case .codex: return "Codex CLI (구독·선택)"
         }
     }
 
-    /// Default engine: Apple's on-device model (no network). The AI-free build
-    /// falls back to the on-device OCR path.
-    public static var defaultBackend: RecognizerBackend {
-#if LATEXSNIP_NO_AI
-        return .vision
-#else
-        return .applemodel
-#endif
-    }
+    /// Default engine: Apple's on-device model (no network).
+    public static var defaultBackend: RecognizerBackend { .applemodel }
 
-    /// Every backend this build actually offers.
-    /// An AI-free build (`LATEXSNIP_NO_AI`) ships only the on-device OCR path.
-    public static var allCases: [RecognizerBackend] {
-#if LATEXSNIP_NO_AI
-        return [.vision]
-#else
-        return [.applemodel, .vision, .openai, .codex]
-#endif
-    }
+    /// Every backend this build offers.
+    public static var allCases: [RecognizerBackend] { [.applemodel, .openai, .codex] }
 
     /// External AI calls are opt-in only.
     public var usesExternalService: Bool {
         switch self {
-        case .vision, .applemodel: return false
+        case .applemodel: return false
         case .openai, .codex: return true
         }
     }

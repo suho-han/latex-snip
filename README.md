@@ -12,7 +12,7 @@ Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다
    캡처가 먼저 끝난 뒤 그 스크린샷을 배경으로 선택 오버레이를 띄우므로, 선택 중에 화면이 바뀌어도 결과가 어긋나지 않습니다.
 3. **선택**: 첫 클릭이 한쪽 모서리, 두 번째 클릭이 반대쪽 모서리입니다(드래그 선택도 동작). `Esc` 로 취소.
    클릭 좌표(포인트) → 캡처 픽셀 좌표 변환은 `CropGeometry` 가 담당하고 단위 테스트로 고정되어 있습니다.
-4. **인식**: 크롭한 PNG에서 LaTeX 한 줄을 뽑습니다. 기본값은 **Apple 온디바이스 모델**(FoundationModels, 기기 안에서만 실행) — 네트워크로 아무것도 보내지 않습니다. AI를 전혀 쓰지 않으려면 `vision`, 최고 정확도가 필요하면 `codex`/`openai`를 직접 고릅니다.
+4. **인식**: 크롭한 PNG에서 LaTeX 한 줄을 뽑습니다. 기본값은 **Apple 온디바이스 모델**(FoundationModels, 기기 안에서만 실행) — 네트워크로 아무것도 보내지 않습니다. 최고 정확도가 필요할 때만 `codex`/`openai`를 직접 고르고, 그때만 이미지가 네트워크로 나갑니다.
 5. **확인/재촬영**: 선택이 끝나면 그 아래에 `✅ Proceed` / `🔄 Retake` / `❌ Cancel` 바가 뜹니다 (Enter / R / Esc).
 6. **복사**: `LatexSanitizer` 가 코드펜스·`$`·`\documentclass` 같은 포장을 벗겨내고 `NSPasteboard` 에 넣습니다.
 7. **미리보기**: 복사 직후 결과 LaTeX를 미니 LaTeX 렌더러로 그린 이미지를 띄웁니다(8초 뒤 자동 닫힘).
@@ -70,22 +70,6 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 - 앱 자신의 신원으로 권한/서명 점검: `open -na /Applications/LaTeXSnip.app --args --permission`
 - 로그: `~/Library/Logs/LaTeXSnip.log` launch 줄에 `cdhash`, `requirement`, `adhoc-pinned` 값이 남습니다
 
-## AI 없는 빌드 (선택)
-
-AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 있습니다. 네트워크로 나가는 코드 경로가 아예 없습니다.
-
-    LATEXSNIP_NO_AI=1 ./scripts/build-app.sh
-    # → dist/LaTeXSnip-0.1.0-noai.zip, Info.plist LaTeXSnipAIFree=true
-
-- 사용 가능한 엔진: `vision` 하나뿐 (`--backends`로 확인). `--backend codex` 같은 요청은 조용히 `vision`으로 떨어집니다.
-- 설정 창의 AI 항목도 함께 사라집니다.
-- 컴파일 플래그는 `-DLATEXSNIP_NO_AI` 하나이고, `codex`/`openai`/`applemodel` 구현과 `FoundationModels` import가 모두 `#if`로 빠집니다.
-
-정확도는 정직하게 낮습니다. Apple Vision은 텍스트 OCR이라 `∫`, `∂`, 분수선, 행렬 괄호를 거의 읽지 못합니다.
-실측: 복잡한 수식 3종 → **0/3**, 단순한 `E = mc^2`·`x^2 + y^2 = r^2`·`α + β = γ` → 지수 누락·오독으로 **0/3**.
-즉 AI 없는 빌드는 **"네트워크를 절대 쓰지 않는다"는 보장**을 위한 것이고, 정확도를 위한 선택지가 아닙니다.
-오프라인 정확도가 필요하면 `applemodel`(기기 내 Apple Intelligence 모델, 전송 없음)이 현실적인 답입니다.
-
 ## 사용
 
 메뉴 막대의 `∫` 아이콘에서:
@@ -129,7 +113,7 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
 `Examples/equations/` 에 **실제 논문 PDF(Zotero 라이브러리)에서 잘라낸 수식 10개**와, 온디바이스 모델의 인식 결과·정답 대조표가 있습니다(`Examples/equations/README.md`). 결과 요약: 9/10 완전 일치, 1개 토큰 누락(`\mathcal{C}`). 근호 범위 오류는 위 자동 교정으로 해결됐습니다.
 
 - 수식 크롭 추출기: `xcrun swift scripts/extract-equations.swift <out-dir> <pdf>...`
-  (200 DPI 래스터화 → Vision OCR 조각 검출 → 세로 병합 → 들여쓰기 기반 디스플레이 수식 판별)
+  (200 DPI 래스터화 → Vision OCR 조각 검출 → 세로 병합 → 들여쓰기 기반 디스플레이 수식 판별. 앱 런타임이 아니라 예시 세트를 다시 만들 때만 쓰는 개발 스크립트입니다)
 - 미리보기 렌더러는 위 10개를 모두 `unknown` 경고 없이 그립니다(`\left...\right`는 내용 높이에 맞춰 확대).
 
 ## 인식 엔진
@@ -137,11 +121,10 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
 | 백엔드 | 준비물 | 실측 지연 | 네트워크 | 실측 정확도(수식 3종) |
 | --- | --- | --- | --- | --- |
 | `applemodel` (**기본**) | Apple Intelligence 켜짐 (macOS 27) | 1.3~3.0초 | 없음 | **3/3** |
-| `vision` | 없음 | 0.1초 | 없음 | **0/3** — 비-AI OCR, 분수·적분·행렬을 못 읽습니다 |
 | `openai` | API 키 | 2~4초 | 있음 | 미측정 (키 없음) |
 | `codex` | `codex` CLI 로그인 | 6~8초 | 있음 | **3/3** |
 
-기본값은 `applemodel`(기기 안에서만 도는 Apple Intelligence 모델)입니다. `vision`은 AI를 전혀 쓰지 않는 경로, `openai`/`codex`는 **설정에서 직접 선택할 때만** 호출되는 외부 AI입니다.
+기본값은 `applemodel`(기기 안에서만 도는 Apple Intelligence 모델)입니다. `openai`/`codex`는 **설정에서 직접 선택할 때만** 호출되는 외부 AI입니다.
 
 `codex` 백엔드는 `codex exec --skip-git-repo-check --ephemeral -C <tmp> -s read-only -i <png> -o <out> -` 를 호출합니다(에이전트 도구 실행 없이 이미지→텍스트만).
 
@@ -157,7 +140,7 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
     LaTeXSnip --render out.png --latex "\frac{1}{2}"   # 미리보기 렌더러로 PNG 생성
     LaTeXSnip --demo-ui                              # 액션바/미리보기 패널 스모크 테스트
     LaTeXSnip --permission | --selftest | --version | --help
-    LaTeXSnip --backend vision|applemodel|openai|codex --prompt "..."
+    LaTeXSnip --backend applemodel|openai|codex --prompt "..."
     LaTeXSnip --recognize f.png --no-fix             # 근호 교정 끄고 원본 인식 확인
     LaTeXSnip --backends                            # 이 빌드가 제공하는 엔진 목록
 
@@ -173,8 +156,7 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
       Capture.swift           ScreenCaptureKit 캡처, PNG 인코딩/크롭
       SnipPipeline.swift      크롭→인식 공용 경로
       SnipController.swift    상태 오케스트레이션 + HUD
-      Recognizer.swift        vision / applemodel / openai / codex 백엔드
-      TextFormula.swift       OCR 단어 + 글자 위치 → LaTeX (AI 없는 경로)
+      Recognizer.swift        applemodel / openai / codex 백엔드
       LatexSanitizer.swift    모델 출력 정리 + 유니코드 폴백 (순수 함수)
       Settings.swift          UserDefaults 설정
       HotKey.swift            Carbon 전역 단축키
@@ -201,8 +183,8 @@ AI 백엔드를 **바이너리에서 완전히 제외**한 변형을 만들 수 
 
 - macOS 14+ (ScreenCaptureKit `SCScreenshotManager` 요구). macOS 26/27에서 개발·검증했습니다.
 - 화면 기록 권한은 사용자가 직접 켜야 합니다. 앱이 대신 켤 수 없습니다.
-- `vision`(비-AI 경로)은 실제 논문 수식을 거의 옮기지 못합니다(측정 0/3). 기본값인 `applemodel`은 기기 안에서 3/3, 최고 정확도는 `codex`.
-- 수식 이미지·프롬프트는 선택한 백엔드(OpenAI/Codex)로 전송됩니다. 오프라인만 쓰려면 `vision` (정확도 낮음).
+- 외부 AI를 고르지 않는 한 수식 이미지는 기기 밖으로 나가지 않습니다(`applemodel`). `openai`/`codex`를 고르면 이미지·프롬프트가 전송됩니다.
+- Apple Vision OCR 기반 경로는 2026-11-16 사용자 결정으로 제거했습니다. 근호 범위 0/20, 근호 존재 11/22 누락, 수식/산문 게이트 재현율 12~21/30으로 측정되어 섞어도 이득이 없었고, "AI를 쓰지 않는 오프라인 옵션"도 함께 없앴습니다(이력은 커밋에 남아 있음).
 - Developer ID가 없으므로 `spctl --assess` 는 실패합니다. 이는 정상이며 quarantine이 없는 설치 경로(Homebrew/스크립트)에서는 실행에 영향이 없습니다.
 - `\mathrm{pos}` 처럼 upright 인자 안에 글자 사이 공백이 섞여 오면(`{\mathrm{ p o s }}`) 공백을 붙여서 복사합니다. 수식 모드에서는 어차피 무시되는 공백이라 결과는 같고, 붙여넣은 텍스트만 읽기 쉬워집니다. `\text{...}` 안의 공백은 실제 내용이라 건드리지 않습니다.
 - 미리보기는 TeX가 아니라 **미니 LaTeX 렌더러**입니다. 지원: `\frac`, `\sqrt`, `^{}`/`_{}`, `\left(\right)`, `pmatrix`/`array`, `\mathbf`(굵게), `\mathrm`/`\text`, `\mathcal`(스크립트), `\hat` `\bar` `\tilde` `\vec` `\dot` `\overline`, 그리스 문자·연산자 기호. 모르는 명령은 빨간 대체 표시와 경고 문구로 알려줍니다(정확한 조판은 아닙니다).

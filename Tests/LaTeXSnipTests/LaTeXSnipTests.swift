@@ -144,7 +144,6 @@ final class SettingsStoreTests: XCTestCase {
         let store = SettingsStore(suite: suite)
         XCTAssertEqual(store.backend, RecognizerBackend.defaultBackend)
         XCTAssertFalse(store.backend.usesExternalService)
-        XCTAssertFalse(RecognizerBackend.vision.usesExternalService)
         XCTAssertTrue(RecognizerBackend.codex.usesExternalService)
         XCTAssertTrue(RecognizerBackend.openai.usesExternalService)
         XCTAssertEqual(RecognizerBackend.allCases.first, RecognizerBackend.defaultBackend)
