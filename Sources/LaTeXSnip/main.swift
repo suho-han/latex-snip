@@ -33,6 +33,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
   LaTeXSnip --backend <name>     codex | openai | vision (일회성 override)
   LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
+  LaTeXSnip --samples <1-5>      한 번에 몇 번 인식해 합칠지 (이 실행에만)
   LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
   LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
   LaTeXSnip --version
@@ -63,6 +64,10 @@ if let backendName = value(for: "--backend", in: arguments), let backend = Recog
 
 if let prompt = value(for: "--prompt", in: arguments) {
     SettingsStore.Overrides.prompt = prompt
+}
+
+if let samples = value(for: "--samples", in: arguments), let count = Int(samples) {
+    SettingsStore.Overrides.sampleCount = count
 }
 
 if arguments.contains("--permission") {
@@ -166,9 +171,9 @@ if let path = value(for: "--recognize", in: arguments) {
         exit(2)
     }
     let recognizer = RecognizerFactory.make(settings: settings)
-    printErr("[latexsnip] backend=\(recognizer.displayName) image=\(image.width)x\(image.height)")
+    printErr("[latexsnip] backend=\(recognizer.displayName) image=\(image.width)x\(image.height) samples=\(settings.sampleCount)")
     let started = Date()
-    let result = runBlocking { try await recognizer.recognize(png: png) }
+    let result = runBlocking { try await SnipPipeline.recognize(png: png, recognizer: recognizer, samples: settings.sampleCount) }
     switch result {
     case .success(let latex):
         printOut(latex)

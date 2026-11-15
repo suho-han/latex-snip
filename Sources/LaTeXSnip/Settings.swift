@@ -67,6 +67,7 @@ public final class SettingsStore {
     public enum Overrides {
         public static var prompt: String?
         public static var backend: RecognizerBackend?
+        public static var sampleCount: Int?
     }
 
     private enum Key {
@@ -80,6 +81,7 @@ public final class SettingsStore {
         static let hotKeyModifiers = "hotKeyModifiers"
         static let history = "history"
         static let expandMargin = "expandMargin"
+        static let sampleCount = "sampleCount"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -143,6 +145,17 @@ public final class SettingsStore {
     public var openAIKey: String {
         get { defaults.string(forKey: Key.openAIKey) ?? "" }
         set { defaults.set(newValue, forKey: Key.openAIKey) }
+    }
+
+    /// How many times the recogniser is polled per capture (1 = fastest).
+    /// Several samples are combined by majority/medoid (LatexEnsemble).
+    public var sampleCount: Int {
+        get {
+            if let override = Overrides.sampleCount { return max(1, min(override, 5)) }
+            let stored = defaults.integer(forKey: Key.sampleCount)
+            return stored <= 0 ? 1 : min(stored, 5)
+        }
+        set { defaults.set(max(1, min(newValue, 5)), forKey: Key.sampleCount) }
     }
 
     public var prompt: String {

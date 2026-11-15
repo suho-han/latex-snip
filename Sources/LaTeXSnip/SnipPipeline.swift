@@ -44,4 +44,26 @@ public enum SnipPipeline {
         guard !latex.isEmpty else { throw RecognizerError.empty("빈 결과") }
         return latex
     }
+    /// Polls the recogniser N times and combines the answers.
+    /// Cost grows linearly, so the default stays at one sample; combining only
+    /// helps the inputs where the model actually wavers.
+    public static func recognize(png: Data,
+                                 recognizer: LatexRecognizing,
+                                 samples: Int) async throws -> String {
+        let count = max(1, min(samples, 5))
+        guard count > 1 else {
+            return try await recognize(png: png, recognizer: recognizer)
+        }
+        var answers: [String] = []
+        for _ in 0..<count {
+            if let latex = try? await recognizer.recognize(png: png), !latex.isEmpty {
+                answers.append(latex)
+            }
+        }
+        guard !answers.isEmpty else { throw RecognizerError.empty("빈 결과") }
+        let combined = LatexEnsemble.combine(answers)
+        let rate = String(format: "%.2f", combined.agreement)
+        Log.shared.write("ensemble: samples=\(answers.count) method=\(combined.method) agreement=\(rate) variants=\(combined.variants)")
+        return combined.latex
+    }
 }
