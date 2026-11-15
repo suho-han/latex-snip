@@ -78,6 +78,15 @@ if arguments.contains("--permission") {
     exit(trusted ? 0 : 3)
 }
 
+if arguments.contains("--backends") {
+    printOut("build: \(RecognizerBackend.isAIFreeBuild ? "ai-free" : "full") (\(RecognizerBackend.allCases.count) backends)")
+    for backend in RecognizerBackend.allCases {
+        let external = backend.usesExternalService ? "network" : "on-device"
+        printOut("  \(backend.rawValue)\t\(external)\t\(backend.title)")
+    }
+    exit(0)
+}
+
 if arguments.contains("--selftest") {
     exit(SelfTest.run() ? 0 : 1)
 }

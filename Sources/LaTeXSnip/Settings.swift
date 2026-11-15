@@ -2,15 +2,48 @@ import Foundation
 import CoreGraphics
 
 public enum RecognizerBackend: String, CaseIterable {
-    case codex
-    case openai
+
+    public static let version = "0.1.0"
+
+    /// True when this binary was compiled without any AI backend.
+    public static var isAIFreeBuild: Bool {
+#if LATEXSNIP_NO_AI
+        return true
+#else
+        return false
+#endif
+    }
+
+    /// On-device default: Apple Vision text recognition, no network at all.
     case vision
+    case applemodel
+    case openai
+    case codex
 
     public var title: String {
         switch self {
-        case .codex: return "Codex CLI (구독)"
-        case .openai: return "OpenAI API (키)"
-        case .vision: return "Apple Vision (오프라인·실험적)"
+        case .vision: return "Apple Vision (온디바이스·기본)"
+        case .applemodel: return "Apple 온디바이스 모델 (기기 내 AI)"
+        case .openai: return "OpenAI API (키·선택)"
+        case .codex: return "Codex CLI (구독·선택)"
+        }
+    }
+
+    /// Every backend this build actually offers.
+    /// An AI-free build (`LATEXSNIP_NO_AI`) ships only the on-device OCR path.
+    public static var allCases: [RecognizerBackend] {
+#if LATEXSNIP_NO_AI
+        return [.vision]
+#else
+        return [.vision, .applemodel, .openai, .codex]
+#endif
+    }
+
+    /// External AI calls are opt-in only.
+    public var usesExternalService: Bool {
+        switch self {
+        case .vision, .applemodel: return false
+        case .openai, .codex: return true
         }
     }
 }
@@ -42,7 +75,7 @@ public final class SettingsStore {
     public init(suite: String = SettingsStore.suiteName) {
         defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.register(defaults: [
-            Key.backend: RecognizerBackend.codex.rawValue,
+            Key.backend: RecognizerBackend.vision.rawValue,
             Key.codexPath: SettingsStore.defaultCodexPath(),
             Key.openAIModel: "gpt-4.1-mini",
             Key.openAIBaseURL: "https://api.openai.com/v1",
@@ -67,7 +100,7 @@ public final class SettingsStore {
     }
 
     public var backend: RecognizerBackend {
-        get { RecognizerBackend(rawValue: defaults.string(forKey: Key.backend) ?? "") ?? .codex }
+        get { RecognizerBackend(rawValue: defaults.string(forKey: Key.backend) ?? "") ?? .vision }
         set { defaults.set(newValue.rawValue, forKey: Key.backend) }
     }
 

@@ -96,6 +96,41 @@ public enum LatexSanitizer {
         return out.trimmingCharacters(in: .whitespaces)
     }
 
+    /// Maps the math glyphs inside one OCR token to LaTeX commands.
+    public static func symbolLatex(_ token: String) -> String {
+        let source = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let symbols: [Character: String] = [
+            "\u{222B}": "\\int", "\u{2211}": "\\sum", "\u{220F}": "\\prod", "\u{221E}": "\\infty",
+            "\u{221A}": "\\sqrt", "\u{2202}": "\\partial", "\u{2207}": "\\nabla",
+            "\u{00B1}": "\\pm", "\u{00D7}": "\\times", "\u{00F7}": "\\div", "\u{00B7}": "\\cdot",
+            "\u{2264}": "\\leq", "\u{2265}": "\\geq", "\u{2260}": "\\neq", "\u{2248}": "\\approx",
+            "\u{2192}": "\\to", "\u{2212}": "-", "\u{2208}": "\\in", "\u{2200}": "\\forall",
+            "\u{2203}": "\\exists", "\u{2229}": "\\cap", "\u{222A}": "\\cup",
+            "\u{03B1}": "\\alpha", "\u{03B2}": "\\beta", "\u{03B3}": "\\gamma", "\u{03B4}": "\\delta",
+            "\u{03B5}": "\\epsilon", "\u{03B6}": "\\zeta", "\u{03B7}": "\\eta", "\u{03B8}": "\\theta",
+            "\u{03BB}": "\\lambda", "\u{03BC}": "\\mu", "\u{03BD}": "\\nu", "\u{03C0}": "\\pi",
+            "\u{03C1}": "\\rho", "\u{03C3}": "\\sigma", "\u{03C4}": "\\tau", "\u{03C6}": "\\phi",
+            "\u{03C7}": "\\chi", "\u{03C8}": "\\psi", "\u{03C9}": "\\omega",
+            "\u{0394}": "\\Delta", "\u{03A3}": "\\Sigma", "\u{03A6}": "\\Phi", "\u{03A9}": "\\Omega",
+            "\u{00B2}": "^{2}", "\u{00B3}": "^{3}", "\u{00B9}": "^{1}", "\u{2070}": "^{0}",
+            "\u{2074}": "^{4}", "\u{2075}": "^{5}", "\u{2076}": "^{6}", "\u{2077}": "^{7}",
+            "\u{2078}": "^{8}", "\u{2079}": "^{9}", "\u{207F}": "^{n}", "\u{2081}": "_{1}",
+            "\u{2082}": "_{2}", "\u{2083}": "_{3}", "\u{2084}": "_{4}", "\u{2080}": "_{0}",
+            "\u{2085}": "_{5}", "\u{2086}": "_{6}", "\u{2087}": "_{7}", "\u{2088}": "_{8}",
+            "\u{2089}": "_{9}",
+        ]
+        var mapped = ""
+        for ch in source {
+            if let replacement = symbols[ch] {
+                mapped += replacement
+                if replacement.hasPrefix("\\") { mapped += " " }
+            } else {
+                mapped.append(ch)
+            }
+        }
+        return mapped.trimmingCharacters(in: .whitespaces)
+    }
+
     /// Cheap offline fallback: maps Unicode math glyphs to LaTeX commands.
     /// It is intentionally conservative; it is not a real formula recognizer.
     public static func fromUnicode(_ text: String) -> String {

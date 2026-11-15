@@ -103,18 +103,29 @@ final class SettingsStoreTests: XCTestCase {
     func testDefaultsAndRoundTrip() throws {
         let suite = "latexsnip.tests." + UUID().uuidString
         let store = SettingsStore(suite: suite)
-        XCTAssertEqual(store.backend, .codex)
+        XCTAssertEqual(store.backend, .vision)
         XCTAssertFalse(store.prompt.isEmpty)
         XCTAssertEqual(store.hotKeyCode, 37)
 
-        store.backend = .vision
+        store.backend = .openai
         store.hotKeyCode = 40
         store.hotKeyModifiers = 512
 
         let reopened = SettingsStore(suite: suite)
-        XCTAssertEqual(reopened.backend, .vision)
+        XCTAssertEqual(reopened.backend, .openai)
         XCTAssertEqual(reopened.hotKeyCode, 40)
         XCTAssertEqual(reopened.hotKeyModifiers, 512)
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+
+    func testOnDeviceIsTheDefaultAndOnlyNetworkFreeBackend() {
+        let suite = "latexsnip.tests." + UUID().uuidString
+        let store = SettingsStore(suite: suite)
+        XCTAssertEqual(store.backend, .vision)
+        XCTAssertFalse(RecognizerBackend.vision.usesExternalService)
+        XCTAssertTrue(RecognizerBackend.codex.usesExternalService)
+        XCTAssertTrue(RecognizerBackend.openai.usesExternalService)
+        XCTAssertEqual(RecognizerBackend.allCases.first, .vision)
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 

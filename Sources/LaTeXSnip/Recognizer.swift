@@ -2,6 +2,9 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import Vision
+#if canImport(FoundationModels) && !LATEXSNIP_NO_AI
+import FoundationModels
+#endif
 
 public enum RecognizerError: LocalizedError {
     case notConfigured(String)
@@ -24,7 +27,13 @@ public protocol LatexRecognizing {
 
 public enum RecognizerFactory {
     public static func make(settings: SettingsStore = .shared) -> LatexRecognizing {
+#if LATEXSNIP_NO_AI
+        // AI-free build: only the on-device text OCR path exists in this binary.
+        return VisionTextRecognizer()
+#else
         switch settings.backend {
+        case .applemodel:
+            return AppleOnDeviceRecognizer(prompt: settings.prompt)
         case .codex:
             return CodexCLIRecognizer(codexPath: settings.codexPath, prompt: settings.prompt)
         case .openai:
@@ -37,11 +46,13 @@ public enum RecognizerFactory {
         case .vision:
             return VisionTextRecognizer()
         }
+#endif
     }
 }
 
 // MARK: - Codex CLI (uses an existing ChatGPT/Codex login, no API key)
 
+#if !LATEXSNIP_NO_AI
 public struct CodexCLIRecognizer: LatexRecognizing {
     public let codexPath: String
     public let prompt: String
@@ -214,7 +225,62 @@ public struct OpenAIVisionRecognizer: LatexRecognizing {
     }
 }
 
-// MARK: - Apple Vision text recognition (offline, experimental)
+#endif
+
+// MARK: - Apple on-device model (FoundationModels, no network)
+
+#if !LATEXSNIP_NO_AI
+
+/// Runs Apple's on-device model (Apple Intelligence) with the crop attached as
+/// an image. Everything stays on the machine; no API key, no network call.
+public struct AppleOnDeviceRecognizer: LatexRecognizing {
+    public let prompt: String
+
+    public var displayName: String { "apple-ondevice" }
+
+    public init(prompt: String) {
+        self.prompt = prompt
+    }
+
+    public func recognize(png: Data) async throws -> String {
+        guard #available(macOS 27.0, *) else {
+            throw RecognizerError.notConfigured("온디바이스 모델은 macOS 27 이상에서만 사용할 수 있습니다.")
+        }
+        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw RecognizerError.failed("PNG를 디코딩할 수 없습니다.")
+        }
+
+        let model = SystemLanguageModel.default
+        guard model.isAvailable else {
+            throw RecognizerError.notConfigured("Apple Intelligence 모델을 사용할 수 없습니다 (시스템 설정 > Apple Intelligence 확인): \(model.availability)")
+        }
+
+        let session = LanguageModelSession(
+            model: model,
+            instructions: "You are a LaTeX OCR engine. You output only LaTeX code — no prose, no code fences, no dollar signs."
+        )
+
+        let instruction = prompt.isEmpty
+            ? "Transcribe the formula in this image into a single LaTeX expression."
+            : prompt
+
+        let response = try await session.respond {
+            instruction
+            Attachment(image)
+        }
+
+        let latex = LatexSanitizer.sanitize(response.content)
+        guard !latex.isEmpty else {
+            throw RecognizerError.empty("온디바이스 모델이 빈 응답을 냈습니다.")
+        }
+        return latex
+    }
+}
+
+#endif
+
+// MARK: - Apple Vision text recognition (offline, no AI, no network)
 
 public struct VisionTextRecognizer: LatexRecognizing {
     public var displayName: String { "apple-vision" }
@@ -239,11 +305,13 @@ public struct VisionTextRecognizer: LatexRecognizing {
             throw RecognizerError.failed("Vision 요청 실패: \(error.localizedDescription)")
         }
 
-        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        let joined = lines.joined(separator: " ")
-        let latex = LatexSanitizer.fromUnicode(joined)
+        let tokens = (request.results ?? []).compactMap { observation -> TextToken? in
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            return TextToken(text: candidate.string, box: observation.boundingBox)
+        }
+        let latex = TextFormula.latex(from: tokens)
         guard !latex.isEmpty else {
-            throw RecognizerError.empty("Vision이 글자를 찾지 못했습니다. (수식 인식에는 부적합한 백엔드입니다)")
+            throw RecognizerError.empty("Vision이 글자를 찾지 못했습니다. (AI 없는 경로는 텍스트만 읽습니다)")
         }
         return latex
     }
