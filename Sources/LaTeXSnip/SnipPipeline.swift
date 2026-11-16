@@ -59,6 +59,12 @@ public enum SnipPipeline {
     public static func transcribe(png: Data,
                                   image: CGImage,
                                   recognizer: LatexRecognizing) async throws -> Transcription {
+        // An empty crop must never reach the model: it answers with a
+        // confidently invented formula instead of admitting there is nothing.
+        guard ImageInk.hasContent(image) else {
+            Log.shared.write("ink: blank crop, not calling the recogniser")
+            throw RecognizerError.empty("선택한 영역이 비어 있습니다. 수식이 보이는 부분을 다시 선택해 주세요.")
+        }
         let latex = try await recognize(png: png, recognizer: recognizer)
         guard SettingsStore.shared.radicalFix else { return Transcription(latex: latex, note: nil, raw: latex) }
         guard latex.contains("\\sqrt") else {
