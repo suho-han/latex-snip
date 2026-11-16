@@ -89,9 +89,37 @@ else
   SIGN_IDENTITY="$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null | /usr/bin/sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | /usr/bin/head -1)"
 fi
 
+# codesign blocks inside CSSM_SignData when securityd cannot use the private key
+# (screen locked / dark wake). Observed as a 50-minute hang with no output, so
+# every attempt gets a deadline and a retry instead of waiting forever.
+TIMEOUT_BIN="$(command -v timeout || command -v gtimeout || true)"
+sign_with_deadline() {
+  local secs="$1"
+  shift
+  if [ -n "$TIMEOUT_BIN" ]; then
+    "$TIMEOUT_BIN" "$secs" "$@"
+  else
+    "$@"
+  fi
+}
+
 if [ -n "$SIGN_IDENTITY" ]; then
   echo "==> signing with certificate: $SIGN_IDENTITY"
-  /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP"
+  signed=0
+  attempt=1
+  while [ "$attempt" -le 3 ]; do
+    if sign_with_deadline 90 /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP"; then
+      signed=1
+      break
+    fi
+    echo "==> codesign attempt $attempt did not finish (securityd busy: 화면을 깨우고 다시 시도하세요)"
+    attempt=$((attempt + 1))
+    sleep 3
+  done
+  if [ "$signed" -ne 1 ]; then
+    echo "error: 코드 서명 실패 — 화면을 깨운 뒤 다시 실행하세요 (ad-hoc으로 대체하지 않습니다: TCC 권한이 초기화됩니다)" >&2
+    exit 1
+  fi
   SIGNING_NOTE="certificate: $SIGN_IDENTITY (TCC grant survives rebuilds)"
 else
   echo "==> no signing certificate found, falling back to ad-hoc"

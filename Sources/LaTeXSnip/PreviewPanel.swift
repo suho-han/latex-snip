@@ -14,6 +14,7 @@ public final class PreviewPanel {
                      near rect: CGRect?,
                      on screen: CGRect?,
                      note: String? = nil,
+                     alternative: String? = nil,
                      autoHideAfter: TimeInterval = 8) {
         hideWorkItem?.cancel()
         let panel = ensurePanel()
@@ -44,6 +45,9 @@ public final class PreviewPanel {
 
         var notes: [String] = []
         if let note, !note.isEmpty { notes.append(note) }
+        if let alternative, !alternative.isEmpty {
+            notes.append("두 번째 읽기: " + alternative)
+        }
         if !rendered.unknownCommands.isEmpty {
             notes.append("미리보기 근사 — 지원하지 않는 명령: " + rendered.unknownCommands.prefix(6).joined(separator: ", "))
         }

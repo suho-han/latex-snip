@@ -43,6 +43,8 @@ public final class SettingsStore {
         public static var prompt: String?
         public static var backend: RecognizerBackend?
         public static var radicalFix: Bool?
+        /// CLI-only switch: `--no-verify` turns the second read off for one run.
+        public static var verifyRead: Bool?
     }
 
     private enum Key {
@@ -57,6 +59,7 @@ public final class SettingsStore {
         static let history = "history"
         static let expandMargin = "expandMargin"
         static let radicalFix = "radicalFix"
+        static let verifyRead = "verifyRead"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -146,6 +149,14 @@ public final class SettingsStore {
     public var expandMargin: Double {
         get { defaults.double(forKey: Key.expandMargin) }
         set { defaults.set(newValue, forKey: Key.expandMargin) }
+    }
+
+    /// Reads the crop a second time (inverted) and reports when the two
+    /// disagree. Costs one extra model call; on by default because a silently
+    /// invented clause is worse than a slower snip.
+    public var verifyRead: Bool {
+        get { Overrides.verifyRead ?? (defaults.object(forKey: Key.verifyRead) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Key.verifyRead) }
     }
 
     public var history: [String] {

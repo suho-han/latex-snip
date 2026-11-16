@@ -139,10 +139,12 @@ public final class SnipController {
                 self.lastLatex = latex
                 self.lastError = nil
                 let elapsed = String(format: "%.1f", Date().timeIntervalSince(started))
-                Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) prose=\(prose) latex=\(latex)")
+                let alt = transcription.alternative.map { " alt=\($0)" } ?? ""
+                Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) prose=\(prose) latex=\(latex)\(alt)")
                 HUD.shared.hide()
                 let note = prose ? transcription.proseNote : transcription.note
-                self.preview.show(latex: latex, near: rect, on: outcome.screenFrame, note: note)
+                self.preview.show(latex: latex, near: rect, on: outcome.screenFrame,
+                                  note: note, alternative: transcription.alternative)
             } catch {
                 self.lastError = error.localizedDescription
                 Log.shared.write("recognize failed backend=\(recognizer.displayName): \(error.localizedDescription)")

@@ -90,6 +90,30 @@ public enum ImageTools {
         return data as Data
     }
 
+    /// Reverses the picture so a second read sees the same ink with a different
+    /// drawing bias. Returns nil when the bitmap cannot be described.
+    public static func inverted(_ image: CGImage) -> CGImage? {
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0 else { return nil }
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        for index in 0..<(width * height) {
+            pixels[index] = 255 - pixels[index]
+        }
+        guard let outContext = CGContext(data: &pixels, width: width, height: height,
+                                         bitsPerComponent: 8, bytesPerRow: width,
+                                         space: CGColorSpaceCreateDeviceGray(),
+                                         bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        return outContext.makeImage()
+    }
+
     public static func writePNG(_ image: CGImage, to url: URL) throws {
         let data = try png(image)
         try data.write(to: url)

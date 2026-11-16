@@ -50,6 +50,8 @@ public enum SnipPipeline {
         public let note: String?
         /// what the recogniser produced before the radical extent was corrected
         public let raw: String
+        /// a second, decorrelated read disagreed with the first one
+        public let alternative: String?
         /// the crop looks like a sentence, not a formula: show it, do not copy it
         public var looksLikeProse: Bool { LatexSanitizer.looksLikeProse(latex) }
         public var proseNote: String? {
@@ -71,21 +73,26 @@ public enum SnipPipeline {
             throw RecognizerError.empty("선택한 영역이 비어 있습니다. 수식이 보이는 부분을 다시 선택해 주세요.")
         }
         let latex = try await recognize(png: png, recognizer: recognizer)
-        guard SettingsStore.shared.radicalFix else { return Transcription(latex: latex, note: nil, raw: latex) }
+        let crossCheck = try await secondOpinion(image: image, first: latex, recognizer: recognizer)
+        func finish(_ value: String, note: String?) -> Transcription {
+            Transcription(latex: value,
+                          note: note ?? crossCheck.note,
+                          raw: latex,
+                          alternative: crossCheck.alternative)
+        }
+        guard SettingsStore.shared.radicalFix else { return finish(latex, note: nil) }
         guard latex.contains("\\sqrt") else {
-            return Transcription(latex: latex, note: nil, raw: latex)
+            return finish(latex, note: nil)
         }
         let bars = RadicalDetector.bars(in: image)
         guard !bars.isEmpty else {
             Log.shared.write("radical: no bar found, skipping automatic fix")
-            return Transcription(latex: latex, note: nil, raw: latex)
+            return finish(latex, note: nil)
         }
         let spans = RadicalFixer.sqrtSpans(in: latex)
         guard bars.count == spans.count, bars.count <= 4 else {
             Log.shared.write("radical: \(bars.count) bars vs \(spans.count) roots, skipping automatic fix")
-            return Transcription(latex: latex,
-                                 note: "근호가 여러 개라 범위를 자동 교정하지 않았습니다",
-                                 raw: latex)
+            return finish(latex, note: "근호가 여러 개라 범위를 자동 교정하지 않았습니다")
         }
 
         // right to left: rewriting one root does not move the ones before it
@@ -108,6 +115,35 @@ public enum SnipPipeline {
             if outcome.applied { updated = outcome.latex }
             if let note = outcome.note, !notes.contains(note) { notes.append(note) }
         }
-        return Transcription(latex: updated, note: notes.first, raw: latex)
+        return finish(updated, note: notes.first)
+    }
+
+    struct CrossCheck {
+        let note: String?
+        let alternative: String?
+    }
+
+    /// Reads the inverted crop and reports a disagreement instead of picking a
+    /// winner: of 8 measured disagreements the first read was right twice and
+    /// the second four times, so neither order can be trusted blindly.
+    static func secondOpinion(image: CGImage,
+                              first: String,
+                              recognizer: LatexRecognizing) async throws -> CrossCheck {
+        guard SettingsStore.shared.verifyRead else { return CrossCheck(note: nil, alternative: nil) }
+        guard !LatexSanitizer.looksLikeProse(first) else { return CrossCheck(note: nil, alternative: nil) }
+        guard let inverted = ImageTools.inverted(image),
+              let invertedPNG = try? ImageTools.png(inverted) else {
+            return CrossCheck(note: nil, alternative: nil)
+        }
+        guard let second = try? await recognize(png: invertedPNG, recognizer: recognizer) else {
+            Log.shared.write("verify: second read failed, keeping the first result")
+            return CrossCheck(note: nil, alternative: nil)
+        }
+        if ReadAgreement.agrees(first, second) {
+            Log.shared.write("verify: both reads agree")
+            return CrossCheck(note: nil, alternative: nil)
+        }
+        Log.shared.write("verify: reads differ first=\(first) second=\(second)")
+        return CrossCheck(note: "두 번 읽었을 때 결과가 다릅니다 — 확인 후 사용하세요", alternative: second)
     }
 }

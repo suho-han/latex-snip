@@ -33,6 +33,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
   LaTeXSnip --backend <name>     codex | openai (일회성 override, 기본은 온디바이스)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
+  LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
   LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
   LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
   LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
@@ -73,6 +74,10 @@ if let prompt = value(for: "--prompt", in: arguments) {
 
 if arguments.contains("--no-fix") {
     SettingsStore.Overrides.radicalFix = false
+}
+
+if arguments.contains("--no-verify") {
+    SettingsStore.Overrides.verifyRead = false
 }
 
 if arguments.contains("--permission") {
@@ -183,6 +188,14 @@ if let path = value(for: "--recognize", in: arguments) {
     case .success(let transcription):
         let latex = transcription.latex
         if let note = transcription.note { printErr("[latexsnip] note=\(note)") }
+        if !SettingsStore.shared.verifyRead {
+            printErr("[latexsnip] verify=off")
+        } else if let alternative = transcription.alternative {
+            printErr("[latexsnip] verify=diff")
+            printErr("[latexsnip] alt=\(alternative)")
+        } else {
+            printErr("[latexsnip] verify=same")
+        }
         if transcription.raw != transcription.latex {
             printErr("[latexsnip] raw=\(transcription.raw)")
         }
