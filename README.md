@@ -179,6 +179,17 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     ./scripts/build-app.sh
     ./scripts/install.sh
 
+## 출력 다듬기 (공백 정리)
+
+모델은 `\mathbf{P} _ { i } ^ { \{ p o s \} }` 처럼 모든 토큰 사이에 공백을 넣습니다. 수식 모드에서 이 공백은 조판에 영향이 없으므로 `LatexSanitizer.compactMathSpacing` 이 붙여 씁니다.
+
+```
+전: \mathbf{P} _ { i } ^ { \{ p o s \} } , \mathbf{B} _ { i } ^ { \{ p o s \} } = \mathcal{A} _ { i } ( \hat { \mathbf{P} } _ { i } , G ) ,
+후: \mathbf{P}_{i}^{\{p o s\}}, \mathbf{B}_{i}^{\{p o s\}} = \mathcal{A}_{i}(\hat{\mathbf{P}}_{i}, G),
+```
+
+규칙: `_` `^` `{` `}` `(` `)` `[` `]` `,` `;` `.` 주변과 여는 괄호 안쪽의 공백을 제거하되, ① `\text{...}` `\mbox{...}` 안은 그대로 ② 연산자 사이 공백(`a + b`)은 그대로 ③ `\{ p o s \}` 처럼 글자 사이 공백도 그대로(수식에서 `pos` 와 `p o s` 는 다른 의미이므로 임의로 합치지 않습니다).
+
 ## 실패 유형 실측 (`scripts/formula-benchmark.py`)
 
 TeX로 렌더한 수식 40개(근호·분수·연산자·악센트·스크립트·행렬·스타일·관계·구조·그리스문자)를 4가지 조건으로 인식해 원자 단위로 채점합니다.

@@ -46,8 +46,26 @@ final class GeometryTests: XCTestCase {
 
 final class LatexSanitizerTests: XCTestCase {
 
+    func testMathSpacingIsCompacted() {
+        let raw = "\\mathbf{P} _ { i } ^ { \\{ p o s \\} } , \\mathbf{B} _ { i } ^ { \\{ p o s \\} } , \\mathbf{P} _ { i } ^ { \\{ n e g \\} } = \\mathcal{A} _ { i } ( \\hat { \\mathbf{P} } _ { i } , G ) ,"
+        XCTAssertEqual(LatexSanitizer.sanitize(raw),
+                       "\\mathbf{P}_{i}^{\\{p o s\\}}, \\mathbf{B}_{i}^{\\{p o s\\}}, \\mathbf{P}_{i}^{\\{n e g\\}} = \\mathcal{A}_{i}(\\hat{\\mathbf{P}}_{i}, G),")
+    }
+
+    func testMathSpacingKeepsTextSpaces() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\text{ where } x > 0"), "\\text{ where } x > 0")
+        XCTAssertEqual(LatexSanitizer.sanitize("x \\text{ for all } y"), "x \\text{ for all } y")
+    }
+
+    func testMathSpacingKeepsOperatorSpaces() {
+        XCTAssertEqual(LatexSanitizer.sanitize("\\sqrt { 1 - \\beta _ { t } }"),
+                       "\\sqrt{1 - \\beta_{t}}")
+        XCTAssertEqual(LatexSanitizer.sanitize("a + b = c"), "a + b = c")
+        XCTAssertEqual(LatexSanitizer.sanitize("x \\, d x"), "x \\, d x")
+    }
+
     func testDuplicateAccentIsCollapsed() {
-        XCTAssertEqual(LatexSanitizer.sanitize("\\hat { \\hat { y } } = a"), "\\hat{ y } = a")
+        XCTAssertEqual(LatexSanitizer.sanitize("\\hat { \\hat { y } } = a"), "\\hat{y} = a")
         XCTAssertEqual(LatexSanitizer.sanitize("\\bar{\\bar{x}}"), "\\bar{x}")
         XCTAssertEqual(LatexSanitizer.sanitize("\\hat{\\hat{y}}_i"), "\\hat{y}_i")
     }
@@ -108,7 +126,7 @@ final class LatexSanitizerTests: XCTestCase {
     func testCompactionKeepsRealWorldFormulaReadable() {
         let raw = "\\mathbf { P } _ { i } ^ { \\{ \\mathrm { p o s } \\} } , \\mathcal { A } _ { i }"
         XCTAssertEqual(LatexSanitizer.sanitize(raw),
-                       "\\mathbf{P} _ { i } ^ { \\{ \\mathrm{pos} \\} } , \\mathcal{A} _ { i }")
+                       "\\mathbf{P}_{i}^{\\{\\mathrm{pos}\\}}, \\mathcal{A}_{i}")
     }
 
     func testCompactionLeavesUnbalancedInputAlone() {

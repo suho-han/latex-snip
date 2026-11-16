@@ -19,11 +19,75 @@ public enum LatexSanitizer {
         text = stripQuotes(text)
         text = collapseWhitespace(text)
         text = compactUprightLabels(text)
+        text = compactMathSpacing(text)
         text = collapseDuplicateAccents(text)
         text = text.trimmingCharacters(in: CharacterSet(charactersIn: "$").union(.whitespacesAndNewlines))
 
         return text
     }
+
+    /// The model spreads everything out (`\mathbf{P} _ { i } ^ { \{ p o s \} }`).
+    /// In math mode those spaces do nothing, so pull the formula together:
+    /// no space around `_`, `^` and braces, none before `,;.)]` or after
+    /// `([{`. `\text{...}` keeps its spaces, because there they are content.
+    public static func compactMathSpacing(_ text: String) -> String {
+        let characters = Array(text)
+        var output: [Character] = []
+        var index = 0
+        while index < characters.count {
+            if let verbatim = verbatimGroup(characters, at: index) {
+                output.append(contentsOf: verbatim.characters)
+                index = verbatim.end
+                continue
+            }
+            let character = characters[index]
+            if character == " " {
+                var next = index + 1
+                while next < characters.count, characters[next] == " " { next += 1 }
+                let before = output.last ?? " "
+                var after: Character = next < characters.count ? characters[next] : " "
+                // "\{", "\}" are braces too, so look through the backslash
+                if after == "\\", next + 1 < characters.count,
+                   characters[next + 1] == "{" || characters[next + 1] == "}" {
+                    after = characters[next + 1]
+                }
+                // "f (x)" is a function call worth tightening; "= (" keeps its space
+                let callParen = after == "(" && (before == "}" || before.isLetter)
+                if tightBefore.contains(after) || tightAfter.contains(before) || callParen {
+                    index = next
+                    continue
+                }
+                output.append(" ")
+                index = next
+                continue
+            }
+            output.append(character)
+            index += 1
+        }
+        return String(output)
+    }
+
+    /// Groups whose spaces are content, copied over untouched.
+    static func verbatimGroup(_ characters: [Character], at index: Int)
+        -> (characters: [Character], end: Int)? {
+        guard characters[index] == "\\" else { return nil }
+        var probe = index + 1
+        var name = ""
+        while probe < characters.count, characters[probe].isLetter {
+            name.append(characters[probe])
+            probe += 1
+        }
+        guard name == "text" || name == "mbox" else { return nil }
+        while probe < characters.count, characters[probe] == " " { probe += 1 }
+        guard probe < characters.count, characters[probe] == "{",
+              let closing = matchingBrace(characters, from: probe) else { return nil }
+        return (Array(characters[index...closing]), closing + 1)
+    }
+
+    /// No space in front of these characters.
+    static let tightBefore: Set<Character> = ["_", "^", "{", "}", ")", "]", ",", ";", "."]
+    /// No space after these characters.
+    static let tightAfter: Set<Character> = ["_", "^", "{", "(", "["]
 
     /// The on-device model sometimes stacks the same accent twice
     /// (`\hat { \hat { y } }`); the glyph only needs one, so drop the repeat.
