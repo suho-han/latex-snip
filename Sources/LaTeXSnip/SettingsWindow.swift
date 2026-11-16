@@ -107,7 +107,10 @@ final class SettingsViewController: NSViewController {
         buttonRow.orientation = .horizontal
         buttonRow.spacing = 8
 
-        let hintText = "기본은 기기 내 Apple 온디바이스 모델입니다(네트워크 전송 없음, 수식 정확도 높음). 최고 정확도가 필요할 때만 Codex/OpenAI를 직접 선택하세요."
+        var hintText = "기본은 기기 내 Apple 온디바이스 모델입니다(네트워크 전송 없음, 수식 정확도 높음). 최고 정확도가 필요할 때만 Codex/OpenAI를 직접 선택하세요."
+        if !AppleModelStatus.isAvailable {
+            hintText = "⚠️ Apple Intelligence가 꺼져 있어 온디바이스 인식이 동작하지 않습니다. 시스템 설정 > Apple Intelligence 및 Siri 에서 켜거나, Codex/OpenAI를 선택하세요. (" + AppleModelStatus.detail + ")"
+        }
         let hint = NSTextField(labelWithString: hintText)
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .tertiaryLabelColor

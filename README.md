@@ -239,6 +239,10 @@ TeX로 렌더한 수식 40개(근호·분수·연산자·악센트·스크립트
 |---|---|---|
 | **안전 필터 거부 → 빈 결과** | `\vec{v}\cdot\vec{w}` 가 4/4 조건에서 `Detected content likely to be unsafe` 로 실패 | **수정** (`Guardrails.permissiveContentTransformations` + 안내 문구) |
 
+## Apple Intelligence가 꺼져 있을 때
+
+기본 엔진이 온디바이스 모델 하나뿐이라, 시스템 설정에서 Apple Intelligence가 꺼져 있으면 앱이 아무것도 하지 못합니다. 그 상태에서는 메뉴 막대에 `⚠️ Apple Intelligence를 켜야 인식됩니다 — 설정 열기` 항목이 뜨고, 설정 창도 같은 안내로 바뀝니다(툴팁에 `사용 불가: …` 사유 표시). 상태는 `SystemLanguageModel.default.isAvailable` 로 판단하며 `--recognize` 는 기존처럼 명확한 오류를 냅니다.
+
 ## 한계
 
 - macOS 14+ (ScreenCaptureKit `SCScreenshotManager` 요구). macOS 26/27에서 개발·검증했습니다.

@@ -170,8 +170,17 @@ final class ClipboardTests: XCTestCase {
 
 final class SettingsStoreTests: XCTestCase {
 
+    /// A scratch defaults suite that is removed even when an assertion fails,
+    /// so repeated test runs do not leave domains behind on the machine.
+    private func scratchStore() -> SettingsStore {
+        let suite = "latexsnip.tests." + UUID().uuidString
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        return SettingsStore(suite: suite)
+    }
+
     func testDefaultsAndRoundTrip() throws {
         let suite = "latexsnip.tests." + UUID().uuidString
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let store = SettingsStore(suite: suite)
         XCTAssertEqual(store.backend, RecognizerBackend.defaultBackend)
         XCTAssertFalse(store.prompt.isEmpty)
@@ -185,28 +194,24 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(reopened.backend, .openai)
         XCTAssertEqual(reopened.hotKeyCode, 40)
         XCTAssertEqual(reopened.hotKeyModifiers, 512)
-        UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
     func testOnDeviceIsTheDefaultAndOnlyNetworkFreeBackend() {
-        let suite = "latexsnip.tests." + UUID().uuidString
-        let store = SettingsStore(suite: suite)
+        let store = scratchStore()
         XCTAssertEqual(store.backend, RecognizerBackend.defaultBackend)
         XCTAssertFalse(store.backend.usesExternalService)
         XCTAssertTrue(RecognizerBackend.codex.usesExternalService)
         XCTAssertTrue(RecognizerBackend.openai.usesExternalService)
         XCTAssertEqual(RecognizerBackend.allCases.first, RecognizerBackend.defaultBackend)
-        UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
     func testHistoryDeduplicatesAndKeepsOrder() {
-        let suite = "latexsnip.tests." + UUID().uuidString
-        let store = SettingsStore(suite: suite)
+        let store = scratchStore()
         store.remember("a")
         store.remember("b")
         store.remember("a")
         XCTAssertEqual(store.history, ["a", "b"])
-        UserDefaults.standard.removePersistentDomain(forName: suite)
+        XCTAssertEqual(store.history.count, 2, "the newest entry wins, no duplicates")
     }
 }
 

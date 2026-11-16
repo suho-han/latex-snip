@@ -87,6 +87,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         backendLabel.isEnabled = false
         menu.addItem(backendLabel)
 
+        if let hint = AppleModelStatus.hint, settings.backend == .applemodel {
+            let warning = NSMenuItem(title: hint,
+                                     action: #selector(openAppleIntelligenceAction),
+                                     keyEquivalent: "")
+            warning.target = self
+            warning.toolTip = AppleModelStatus.detail + " · 시스템 설정 > Apple Intelligence 및 Siri"
+            menu.addItem(warning)
+        }
+
         if let last = SnipController.shared.lastLatex {
             let lastItem = NSMenuItem(title: "마지막 결과 복사", action: #selector(copyLastAction), keyEquivalent: "")
             lastItem.target = self
@@ -201,6 +210,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     // MARK: - Actions
 
     @objc private func captureAction() { capture() }
+
+    @objc private func openAppleIntelligenceAction() {
+        AppleModelStatus.openSettings()
+    }
 
     @objc private func copyLastAction() {
         if let last = SnipController.shared.lastLatex {
