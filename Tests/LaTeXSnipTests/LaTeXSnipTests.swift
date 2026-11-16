@@ -46,6 +46,21 @@ final class GeometryTests: XCTestCase {
 
 final class LatexSanitizerTests: XCTestCase {
 
+    func testProseIsRecognised() {
+        XCTAssertTrue(LatexSanitizer.looksLikeProse("In this section we describe the dataset and the evaluation protocol"))
+        XCTAssertTrue(LatexSanitizer.looksLikeProse("\\text{We propose a new architecture that improves accuracy}"))
+        XCTAssertTrue(LatexSanitizer.looksLikeProse("\\mathrm{Table ~ 2 ~ reports ~ the ~ results}"))
+    }
+
+    func testFormulasAreNotMistakenForProse() {
+        // the one inline-text formula in the benchmark must stay accepted
+        XCTAssertFalse(LatexSanitizer.looksLikeProse("\\lambda_{t} = 1 - \\beta_{t} \\; \\mathrm{for ~ all} \\; t"))
+        XCTAssertFalse(LatexSanitizer.looksLikeProse("x = y + 1"))
+        XCTAssertFalse(LatexSanitizer.looksLikeProse("\\frac{a}{b}"))
+        XCTAssertFalse(LatexSanitizer.looksLikeProse("10\\,000"))
+        XCTAssertFalse(LatexSanitizer.looksLikeProse("\\hat{y} = \\frac{1}{n}\\sum_{i} y_{i}"))
+    }
+
     func testMathSpacingIsCompacted() {
         let raw = "\\mathbf{P} _ { i } ^ { \\{ p o s \\} } , \\mathbf{B} _ { i } ^ { \\{ p o s \\} } , \\mathbf{P} _ { i } ^ { \\{ n e g \\} } = \\mathcal{A} _ { i } ( \\hat { \\mathbf{P} } _ { i } , G ) ,"
         XCTAssertEqual(LatexSanitizer.sanitize(raw),

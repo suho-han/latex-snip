@@ -132,14 +132,17 @@ public final class SnipController {
             do {
                 let transcription = try await SnipPipeline.transcribe(png: png, image: cropped, recognizer: recognizer)
                 let latex = transcription.latex
-                let copied = Clipboard.copy(latex)
-                SettingsStore.shared.remember(latex)
+                let prose = transcription.looksLikeProse
+                // A paragraph would otherwise land on the clipboard as a fake formula.
+                let copied = prose ? false : Clipboard.copy(latex)
+                if !prose { SettingsStore.shared.remember(latex) }
                 self.lastLatex = latex
                 self.lastError = nil
                 let elapsed = String(format: "%.1f", Date().timeIntervalSince(started))
-                Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) latex=\(latex)")
+                Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) prose=\(prose) latex=\(latex)")
                 HUD.shared.hide()
-                self.preview.show(latex: latex, near: rect, on: outcome.screenFrame, note: transcription.note)
+                let note = prose ? transcription.proseNote : transcription.note
+                self.preview.show(latex: latex, near: rect, on: outcome.screenFrame, note: note)
             } catch {
                 self.lastError = error.localizedDescription
                 Log.shared.write("recognize failed backend=\(recognizer.displayName): \(error.localizedDescription)")

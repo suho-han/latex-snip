@@ -50,6 +50,11 @@ public enum SnipPipeline {
         public let note: String?
         /// what the recogniser produced before the radical extent was corrected
         public let raw: String
+        /// the crop looks like a sentence, not a formula: show it, do not copy it
+        public var looksLikeProse: Bool { LatexSanitizer.looksLikeProse(latex) }
+        public var proseNote: String? {
+            looksLikeProse ? "선택한 영역이 문장으로 보입니다 — 수식 부분만 다시 선택해 주세요" : nil
+        }
     }
 
     /// Recognises the crop and, when the image shows a single square root,
@@ -75,21 +80,34 @@ public enum SnipPipeline {
             Log.shared.write("radical: no bar found, skipping automatic fix")
             return Transcription(latex: latex, note: nil, raw: latex)
         }
-        guard bars.count == 1 else {
-            Log.shared.write("radical: \(bars.count) bars detected, skipping automatic fix")
+        let spans = RadicalFixer.sqrtSpans(in: latex)
+        guard bars.count == spans.count, bars.count <= 4 else {
+            Log.shared.write("radical: \(bars.count) bars vs \(spans.count) roots, skipping automatic fix")
             return Transcription(latex: latex,
                                  note: "근호가 여러 개라 범위를 자동 교정하지 않았습니다",
                                  raw: latex)
         }
-        guard let rect = RadicalDetector.radicandRect(for: bars[0], in: image),
-              let crop = image.cropping(to: rect),
-              let cropPNG = try? ImageTools.png(crop),
-              let reading = try? await recognizer.recognize(png: cropPNG) else {
-            Log.shared.write("radical: radicand crop failed, skipping automatic fix")
-            return Transcription(latex: latex, note: nil, raw: latex)
+
+        // right to left: rewriting one root does not move the ones before it
+        var updated = latex
+        var notes: [String] = []
+        for index in stride(from: bars.count - 1, through: 0, by: -1) {
+            let bar = bars[index]
+            guard let rect = RadicalDetector.radicandRect(for: bar, in: image),
+                  let crop = image.cropping(to: rect),
+                  let cropPNG = try? ImageTools.png(crop),
+                  let reading = try? await recognizer.recognize(png: cropPNG) else {
+                Log.shared.write("radical: radicand crop failed for bar \(bar.x0)...\(bar.x1)")
+                continue
+            }
+            let outcome = RadicalFixer.apply(latex: updated,
+                                             radicand: reading,
+                                             spanIndex: index,
+                                             spanCount: bars.count)
+            Log.shared.write("radical: bar=\(bar.x0)...\(bar.x1) radicand=\(reading) applied=\(outcome.applied)")
+            if outcome.applied { updated = outcome.latex }
+            if let note = outcome.note, !notes.contains(note) { notes.append(note) }
         }
-        let outcome = RadicalFixer.apply(latex: latex, radicand: reading)
-        Log.shared.write("radical: bar=\(bars[0].x0)...\(bars[0].x1) radicand=\(reading) applied=\(outcome.applied)")
-        return Transcription(latex: outcome.latex, note: outcome.note, raw: latex)
+        return Transcription(latex: updated, note: notes.first, raw: latex)
     }
 }

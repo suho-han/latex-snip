@@ -43,6 +43,26 @@ final class RadicalFixerTests: XCTestCase {
         XCTAssertNotNil(outcome.note)
     }
 
+    func testSeveralRootsCanBeFixedOneByOne() {
+        // both roots pulled their following factor inside
+        let latex = "\\sqrt { a + b c } + \\sqrt { x y }"
+        let second = RadicalFixer.apply(latex: latex, radicand: "x", spanIndex: 1, spanCount: 2)
+        XCTAssertTrue(second.applied, second.latex)
+        XCTAssertEqual(second.latex, "\\sqrt { a + b c } + \\sqrt{x}y")
+
+        let first = RadicalFixer.apply(latex: second.latex, radicand: "a + b", spanIndex: 0, spanCount: 2)
+        XCTAssertTrue(first.applied, first.latex)
+        XCTAssertEqual(first.latex, "\\sqrt{a + b}c + \\sqrt{x}y")
+    }
+
+    func testBarCountMustMatchRootCount() {
+        let latex = "\\sqrt{a b} + \\sqrt{c d}"
+        // one bar detected but two roots written: refuse, the pairing is unknown
+        let outcome = RadicalFixer.apply(latex: latex, radicand: "a", spanIndex: 0, spanCount: 1)
+        XCTAssertFalse(outcome.applied)
+        XCTAssertNotNil(outcome.note)
+    }
+
     func testEmptyRadicandReadingIsIgnored() {
         let outcome = RadicalFixer.apply(latex: "\\sqrt{ab}", radicand: "   ")
         XCTAssertFalse(outcome.applied)

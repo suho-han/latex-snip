@@ -20,7 +20,10 @@ public enum RadicalFixer {
 
     // MARK: - entry point
 
-    public static func apply(latex: String, radicand: String) -> Outcome {
+    public static func apply(latex: String,
+                            radicand: String,
+                            spanIndex: Int = 0,
+                            spanCount: Int = 1) -> Outcome {
         let reading = stripPunctuation(stripBarWrapper(radicand))
         guard !reading.isEmpty else {
             return Outcome(latex: latex, applied: false, note: nil)
@@ -28,12 +31,13 @@ public enum RadicalFixer {
 
         let spans = sqrtSpans(in: latex)
         let arguments = spans.map { $0.argument }
-        guard arguments.count == 1 else {
-            // zero: nothing to fix; several: we cannot tell which bar is which
+        guard arguments.count == spanCount, spanIndex < arguments.count else {
+            // zero: nothing to fix; a different count: the bars and the roots do
+            // not line up, so we cannot tell which bar belongs to which root
             let note = arguments.isEmpty ? nil : "근호가 여러 개라 범위를 자동 교정하지 않았습니다"
             return Outcome(latex: latex, applied: false, note: note)
         }
-        let argument = arguments[0]
+        let argument = arguments[spanIndex]
 
         if isSameRadicand(argument, reading) {
             return Outcome(latex: latex, applied: false, note: nil)
@@ -47,7 +51,7 @@ public enum RadicalFixer {
 
         for candidate in candidates {
             if let cut = boundary(in: argument, matching: candidate) {
-                let fixed = rewriting(latex, span: spans[0],
+                let fixed = rewriting(latex, span: spans[spanIndex],
                                       radicand: cut.inside, remainder: cut.outside)
                 return Outcome(latex: fixed,
                                applied: fixed != latex,
@@ -71,7 +75,7 @@ public enum RadicalFixer {
     static func boundary(in argument: String, matching reading: String) -> Split? {
         let argumentAtoms = comparableAtoms(argument)
         let readingAtoms = comparableAtoms(reading)
-        guard readingAtoms.count >= 2, argumentAtoms.count > readingAtoms.count else { return nil }
+        guard readingAtoms.count >= 1, argumentAtoms.count > readingAtoms.count else { return nil }
 
         var matched = 0
         while matched < readingAtoms.count,
@@ -84,7 +88,7 @@ public enum RadicalFixer {
         let remaining = argumentAtoms.count - matched
         // never let a short misreading truncate the formula: what stays outside
         // the root may not be much longer than what goes inside
-        guard remaining >= 1, remaining <= max(3, readingAtoms.count * 2) else { return nil }
+        guard remaining >= 1, remaining <= max(2, readingAtoms.count * 2) else { return nil }
 
         var cut = argumentAtoms[matched].start
         let characters = Array(argument)

@@ -186,6 +186,9 @@ if let path = value(for: "--recognize", in: arguments) {
         if transcription.raw != transcription.latex {
             printErr("[latexsnip] raw=\(transcription.raw)")
         }
+        if let proseNote = transcription.proseNote {
+            printErr("[latexsnip] prose=\(proseNote)")
+        }
         printOut(latex)
         if arguments.contains("--copy") {
             let copied = Clipboard.copy(latex)
