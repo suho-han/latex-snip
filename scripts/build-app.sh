@@ -129,6 +129,5 @@ echo "cask: $CASK"
 
 echo
 echo "bundle: $APP"
-echo "variant: ai-free=$AI_FLAG"
 echo "signing:  $SIGNING_NOTE"
 echo "size:   $(/usr/bin/du -sh "$APP" | /usr/bin/awk '{print $1}')"
