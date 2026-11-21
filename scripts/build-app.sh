@@ -103,7 +103,15 @@ sign_with_deadline() {
   fi
 }
 
+# A killed codesign leaves Contents/MacOS/*.cstemp behind and the half-written
+# signature seals that file, so the bundle fails verification afterwards.
+clean_signing_debris() {
+  /usr/bin/find "$APP" -name "*.cstemp" -delete 2>/dev/null || true
+}
+
 if [ -n "$SIGN_IDENTITY" ]; then
+  clean_signing_debris
+  /usr/bin/codesign --remove-signature "$APP" >/dev/null 2>&1 || true
   echo "==> signing with certificate: $SIGN_IDENTITY"
   signed=0
   attempt=1
@@ -112,6 +120,8 @@ if [ -n "$SIGN_IDENTITY" ]; then
       signed=1
       break
     fi
+    clean_signing_debris
+    /usr/bin/codesign --remove-signature "$APP" >/dev/null 2>&1 || true
     echo "==> codesign attempt $attempt did not finish (securityd busy: 화면을 깨우고 다시 시도하세요)"
     attempt=$((attempt + 1))
     sleep 3
