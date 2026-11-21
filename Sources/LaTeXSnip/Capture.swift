@@ -114,6 +114,24 @@ public enum ImageTools {
         return outContext.makeImage()
     }
 
+    /// Enlarges the crop so tiny sub-subscripts occupy more pixels. Bicubic
+    /// resampling of a crisp TeX render stays readable; nearest-neighbour turns
+    /// the strokes into blocks the model misreads.
+    public static func upscaled(_ image: CGImage, factor: Int) -> CGImage? {
+        guard factor > 1 else { return image }
+        let width = image.width * factor
+        let height = image.height * factor
+        guard let context = CGContext(data: nil, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+
     public static func writePNG(_ image: CGImage, to url: URL) throws {
         let data = try png(image)
         try data.write(to: url)

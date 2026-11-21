@@ -45,6 +45,8 @@ public final class SettingsStore {
         public static var radicalFix: Bool?
         /// CLI-only switch: `--no-verify` turns the second read off for one run.
         public static var verifyRead: Bool?
+        /// CLI-only experiment: enlarge the crop before reading (`--scale N`).
+        public static var scale: Int?
     }
 
     private enum Key {
@@ -60,6 +62,7 @@ public final class SettingsStore {
         static let expandMargin = "expandMargin"
         static let radicalFix = "radicalFix"
         static let verifyRead = "verifyRead"
+        static let recognizeScale = "recognizeScale"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -157,6 +160,14 @@ public final class SettingsStore {
     public var verifyRead: Bool {
         get { Overrides.verifyRead ?? (defaults.object(forKey: Key.verifyRead) as? Bool ?? true) }
         set { defaults.set(newValue, forKey: Key.verifyRead) }
+    }
+
+    /// How much the crop is enlarged before it reaches the model. 2 is measured
+    /// better on 10pt/200dpi PDF crops (33/40 -> 37/40), slides and dark mode;
+    /// 1 is better on already crisp 300dpi renders (38/40 -> 35/40).
+    public var recognizeScale: Int {
+        get { Overrides.scale ?? (defaults.object(forKey: Key.recognizeScale) as? Int ?? 2) }
+        set { defaults.set(newValue, forKey: Key.recognizeScale) }
     }
 
     public var history: [String] {

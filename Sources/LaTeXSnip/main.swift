@@ -34,6 +34,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --backend <name>     codex | openai (일회성 override, 기본은 온디바이스)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
+  LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (실험용, 이 실행에만)
   LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
   LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
   LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
@@ -78,6 +79,10 @@ if arguments.contains("--no-fix") {
 
 if arguments.contains("--no-verify") {
     SettingsStore.Overrides.verifyRead = false
+}
+
+if let scale = value(for: "--scale", in: arguments), let factor = Int(scale) {
+    SettingsStore.Overrides.scale = factor
 }
 
 if arguments.contains("--permission") {
@@ -175,13 +180,17 @@ if let path = value(for: "--recognize", in: arguments) {
         printErr("이미지를 열 수 없습니다: \(path)")
         exit(2)
     }
-    guard let cropped = try? ImageTools.crop(image, to: CGRect(origin: .zero, size: CGSize(width: image.width, height: image.height))),
-          let png = try? ImageTools.png(cropped) else {
+    guard let base = try? ImageTools.crop(image, to: CGRect(origin: .zero, size: CGSize(width: image.width, height: image.height))) else {
+        printErr("이미지를 자를 수 없습니다")
+        exit(2)
+    }
+    let cropped = base
+    guard let png = try? ImageTools.png(cropped) else {
         printErr("PNG 인코딩 실패")
         exit(2)
     }
     let recognizer = RecognizerFactory.make(settings: settings)
-    printErr("[latexsnip] backend=\(recognizer.displayName) image=\(image.width)x\(image.height)")
+    printErr("[latexsnip] backend=\(recognizer.displayName) image=\(cropped.width)x\(cropped.height) scale=\(SettingsStore.shared.recognizeScale)")
     let started = Date()
     let result = runBlocking { try await SnipPipeline.transcribe(png: png, image: cropped, recognizer: recognizer) }
     switch result {

@@ -45,6 +45,23 @@ public enum SnipPipeline {
         return latex
     }
 
+    /// The image as the model should see it: enlarged by the configured factor,
+    /// optionally inverted (the decorrelated second read).
+    static func prepared(_ image: CGImage, scale: Int, inverted: Bool) -> Data? {
+        let enlarged = ImageTools.upscaled(image, factor: scale) ?? image
+        let final = inverted ? (ImageTools.inverted(enlarged) ?? enlarged) : enlarged
+        return try? ImageTools.png(final)
+    }
+
+    /// Reads an image with the enlargement applied.
+    static func read(_ image: CGImage, scale: Int, inverted: Bool,
+                     recognizer: LatexRecognizing) async throws -> String {
+        guard let data = prepared(image, scale: scale, inverted: inverted) else {
+            throw RecognizerError.empty("이미지를 준비할 수 없습니다")
+        }
+        return try await recognize(png: data, recognizer: recognizer)
+    }
+
     public struct Transcription {
         public let latex: String
         public let note: String?
@@ -72,8 +89,10 @@ public enum SnipPipeline {
             Log.shared.write("ink: blank crop, not calling the recogniser")
             throw RecognizerError.empty("선택한 영역이 비어 있습니다. 수식이 보이는 부분을 다시 선택해 주세요.")
         }
-        let latex = try await recognize(png: png, recognizer: recognizer)
-        let crossCheck = try await secondOpinion(image: image, first: latex, recognizer: recognizer)
+        let scale = max(1, SettingsStore.shared.recognizeScale)
+        let latex = try await read(image, scale: scale, inverted: false, recognizer: recognizer)
+        let crossCheck = try await secondOpinion(image: image, scale: scale,
+                                                 first: latex, recognizer: recognizer)
         func finish(_ value: String, note: String?) -> Transcription {
             Transcription(latex: value,
                           note: note ?? crossCheck.note,
@@ -102,8 +121,7 @@ public enum SnipPipeline {
             let bar = bars[index]
             guard let rect = RadicalDetector.radicandRect(for: bar, in: image),
                   let crop = image.cropping(to: rect),
-                  let cropPNG = try? ImageTools.png(crop),
-                  let reading = try? await recognizer.recognize(png: cropPNG) else {
+                  let reading = try? await read(crop, scale: scale, inverted: false, recognizer: recognizer) else {
                 Log.shared.write("radical: radicand crop failed for bar \(bar.x0)...\(bar.x1)")
                 continue
             }
@@ -127,15 +145,12 @@ public enum SnipPipeline {
     /// winner: of 8 measured disagreements the first read was right twice and
     /// the second four times, so neither order can be trusted blindly.
     static func secondOpinion(image: CGImage,
+                              scale: Int,
                               first: String,
                               recognizer: LatexRecognizing) async throws -> CrossCheck {
         guard SettingsStore.shared.verifyRead else { return CrossCheck(note: nil, alternative: nil) }
         guard !LatexSanitizer.looksLikeProse(first) else { return CrossCheck(note: nil, alternative: nil) }
-        guard let inverted = ImageTools.inverted(image),
-              let invertedPNG = try? ImageTools.png(inverted) else {
-            return CrossCheck(note: nil, alternative: nil)
-        }
-        guard let second = try? await recognize(png: invertedPNG, recognizer: recognizer) else {
+        guard let second = try? await read(image, scale: scale, inverted: true, recognizer: recognizer) else {
             Log.shared.write("verify: second read failed, keeping the first result")
             return CrossCheck(note: nil, alternative: nil)
         }
