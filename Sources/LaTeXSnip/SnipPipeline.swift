@@ -96,6 +96,9 @@ public enum SnipPipeline {
         if SettingsStore.shared.segmentedRead {
             latex = await segmentedReading(image, scale: scale, whole: latex, recognizer: recognizer)
         }
+        var nestFixes = 0
+        if SettingsStore.shared.nestFix { latex = await nestReading(image, scale: scale, whole: latex, recognizer: recognizer)
+        }
         var tailFlips = 0
         if SettingsStore.shared.tailFix, ScriptTail.hasNestedScript(latex) {
             let outcome = await tailReading(image, scale: scale, whole: latex, recognizer: recognizer)
@@ -151,6 +154,39 @@ public enum SnipPipeline {
     struct CrossCheck {
         let note: String?
         let alternative: String?
+    }
+
+    /// Reads the superscript block on its own and puts back the nesting the
+    /// whole-line read flattened (`T_{i j}^{k l}` -> `T_{i j}^{k^{l}}`).
+    static func nestReading(_ image: CGImage, scale: Int, whole: String,
+                            recognizer: LatexRecognizing) async -> String {
+        let groups = ScriptTail.flatScriptGroups(whole)
+        guard let group = groups.last else { return whole }
+        guard let region = ImageTools.superscriptRegion(image),
+              let crop = image.cropping(to: region) else {
+            return whole
+        }
+        // the region is tiny, so a second try at a different enlargement is
+        // cheap and the readings disagree often enough to be worth it
+        let content = String(whole[group])
+        var upgraded: String?
+        var lastReading = ""
+        for factor in [max(3, scale), 4, 5] {
+            guard let reading = try? await read(crop, scale: factor, inverted: false, recognizer: recognizer) else { continue }
+            lastReading = reading
+            if let adopted = ScriptTail.adoptable(groupContent: content, reading: reading) {
+                upgraded = adopted
+                break
+            }
+        }
+        guard let upgraded else {
+            Log.shared.write("nest: rejected reading=\(lastReading)")
+            return whole
+        }
+        var updated = whole
+        updated.replaceSubrange(group, with: upgraded)
+        Log.shared.write("nest: \(whole) -> \(updated) (region \(Int(region.minX))+\(Int(region.width)))")
+        return updated
     }
 
     /// Re-reads the part after the last wide gap and adopts its script markers

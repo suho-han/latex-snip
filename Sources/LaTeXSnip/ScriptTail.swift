@@ -92,6 +92,71 @@ public enum ScriptTail {
         return false
     }
 
+    /// Finds `^{a b}` style groups whose content is several bare tokens: that is
+    /// what a collapsed nesting looks like (`T_{ij}^{k^{l}}` -> `^{k l}`).
+    public static func flatScriptGroups(_ latex: String) -> [Range<String.Index>] {
+        var ranges: [Range<String.Index>] = []
+        var index = latex.startIndex
+        while index < latex.endIndex {
+            let character = latex[index]
+            var next = latex.index(after: index)
+            defer { index = next }
+            // only superscripts: the region we can locate in the picture is the
+            // ink above the main band, so a flattened subscript must not be
+            // rewritten from it
+            guard character == "^" else { continue }
+            var cursor = next
+            while cursor < latex.endIndex, latex[cursor] == " " { cursor = latex.index(after: cursor) }
+            guard cursor < latex.endIndex, latex[cursor] == "{" else { continue }
+            var depth = 0
+            var end = cursor
+            var hasNested = false
+            while end < latex.endIndex {
+                if latex[end] == "{" { depth += 1 }
+                else if latex[end] == "}" {
+                    depth -= 1
+                    if depth == 0 { break }
+                } else if isScriptMarker(latex[end]) {
+                    hasNested = true
+                }
+                end = latex.index(after: end)
+            }
+            guard end < latex.endIndex else { break }
+            next = latex.index(after: end)
+            guard !hasNested else { continue }
+            let contentStart = latex.index(after: cursor)
+            let tokens = latex[contentStart..<end].split(separator: " ").filter { !$0.isEmpty }
+            if tokens.count >= 2 {
+                ranges.append(contentStart..<end)
+            }
+        }
+        return ranges
+    }
+
+    /// Decides whether a region read may replace a flattened script group.
+    /// The reading must add a script marker and contain only tokens the group
+    /// already had, so nothing new can enter the formula.
+    public static func adoptable(groupContent: String, reading: String) -> String? {
+        let cleaned = reading.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, cleaned.count <= 24 else { return nil }
+        var depth = 0
+        for character in cleaned {
+            if character == "{" { depth += 1 }
+            if character == "}" { depth -= 1 }
+            if depth < 0 { return nil }
+        }
+        guard depth == 0 else { return nil }
+        let markers = cleaned.filter(isScriptMarker).count
+        guard markers > 0 else { return nil }
+        func tokens(_ text: String) -> [Character] {
+            text.filter { !$0.isWhitespace && !isScriptMarker($0) && $0 != "{" && $0 != "}" }
+        }
+        // same symbols in the same order: the reading may only add script
+        // structure, never move or invent content
+        guard tokens(cleaned) == tokens(groupContent), !tokens(cleaned).isEmpty else { return nil }
+        return cleaned
+    }
+
     static func isScriptMarker(_ character: Character) -> Bool {
         character == "^" || character == "_"
     }

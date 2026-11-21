@@ -24,6 +24,25 @@ final class ScriptTailTests: XCTestCase {
         XCTAssertNil(ScriptTail.reconcile(whole: "p_{i j_{k}}", tailRead: "p_{i j k}"))
     }
 
+    func testFlatScriptGroupsFindOnlySuperscripts() {
+        // T_{ij}^{k^{l}} came back as T_{i j}^{k l}: the ^{k l} is the group that
+        // lost its nesting. Subscripts are never rewritten from the picture.
+        let latex = "T_{i j}^{k l}"
+        let groups = ScriptTail.flatScriptGroups(latex).map { String(latex[$0]) }
+        XCTAssertEqual(groups, ["k l"])
+        XCTAssertEqual(ScriptTail.flatScriptGroups("p_{i j k}").count, 0, "a flattened subscript is not repairable from the picture")
+        XCTAssertTrue(ScriptTail.flatScriptGroups("d^{e^{f}}").isEmpty, "already nested")
+        XCTAssertTrue(ScriptTail.flatScriptGroups(#"\frac{a}{b}"#).isEmpty)
+    }
+
+    func testRegionReadingIsAdoptedOnlyWhenItAddsNesting() {
+        XCTAssertEqual(ScriptTail.adoptable(groupContent: "k l", reading: "k^{l}"), "k^{l}")
+        XCTAssertNil(ScriptTail.adoptable(groupContent: "k l", reading: "k l"), "nothing added")
+        XCTAssertNil(ScriptTail.adoptable(groupContent: "k l", reading: "k^{2}"), "invents a symbol")
+        XCTAssertNil(ScriptTail.adoptable(groupContent: "2 n", reading: "n^{2}"), "reorders the symbols")
+        XCTAssertNil(ScriptTail.adoptable(groupContent: "k l", reading: ""))
+    }
+
     func testNestedScriptDetection() {
         XCTAssertTrue(ScriptTail.hasNestedScript("d^{e_{f}}"))
         XCTAssertTrue(ScriptTail.hasNestedScript("x_{a^{b}}"))

@@ -51,6 +51,8 @@ public final class SettingsStore {
         public static var segments: Bool?
         /// CLI-only experiment: re-read the tail and adopt its script markers.
         public static var tailFix: Bool?
+        /// CLI-only experiment: re-read the superscript block to recover nesting.
+        public static var nestFix: Bool?
     }
 
     private enum Key {
@@ -69,6 +71,7 @@ public final class SettingsStore {
         static let recognizeScale = "recognizeScale"
         static let segmentedRead = "segmentedRead"
         static let tailFix = "tailFix"
+        static let nestFix = "nestFix"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -166,6 +169,12 @@ public final class SettingsStore {
     public var verifyRead: Bool {
         get { Overrides.verifyRead ?? (defaults.object(forKey: Key.verifyRead) as? Bool ?? true) }
         set { defaults.set(newValue, forKey: Key.verifyRead) }
+    }
+
+    /// Re-reads the superscript block on its own to recover a flattened nesting.
+    public var nestFix: Bool {
+        get { Overrides.nestFix ?? (defaults.object(forKey: Key.nestFix) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Key.nestFix) }
     }
 
     /// Re-reads the tail of the line on its own and adopts its `^`/`_` markers

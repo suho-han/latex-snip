@@ -157,6 +157,62 @@ public enum ImageTools {
         return segments.filter { $0.width >= 4 }
     }
 
+    /// The right-most block of ink that sits above the main text band: that is
+    /// where a superscript (and anything nested inside it) lives.
+    public static func superscriptRegion(_ image: CGImage) -> CGRect? {
+        let width = image.width
+        let height = image.height
+        guard width > 4, height > 4 else { return nil }
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func dark(_ x: Int, _ y: Int) -> Bool {
+            x >= 0 && x < width && y >= 0 && y < height && pixels[y * width + x] < 140
+        }
+        var rowInk = [Int](repeating: 0, count: height)
+        for y in 0..<height {
+            for x in 0..<width where dark(x, y) { rowInk[y] += 1 }
+        }
+        guard let peak = rowInk.max(), peak > 0 else { return nil }
+        // the main band is where most of the glyph pixels are
+        guard let bandTop = (0..<height).first(where: { rowInk[$0] >= peak / 2 }) else { return nil }
+        guard bandTop > 2 else { return nil }
+        // A nested script leaves a gap between its base and its own script
+        // (`k` at 34..36, `l` at 45..47), so the block is grown leftwards across
+        // small gaps instead of stopping at the first one.
+        let allowedGap = max(10, bandTop / 2)
+        var lastColumn = -1
+        var firstColumn = -1
+        var gap = 0
+        for x in stride(from: width - 1, through: 0, by: -1) {
+            let hasInk = (0..<bandTop).contains { y in dark(x, y) }
+            if hasInk {
+                if lastColumn < 0 { lastColumn = x }
+                firstColumn = x
+                gap = 0
+            } else if lastColumn >= 0 {
+                gap += 1
+                if gap > allowedGap { break }
+            }
+        }
+        guard lastColumn > 0, firstColumn > 0, lastColumn - firstColumn >= 3 else { return nil }
+        // the crop needs room around the glyphs: a tight box around the ink
+        // makes the model read `k` and `l` as two loose letters instead of a
+        // nested script (measured: `k^{l}` with room, `k, l` without)
+        let room = max(6, bandTop / 3)
+        let inkTop = (0..<bandTop).first { y in (firstColumn...lastColumn).contains { dark($0, y) } } ?? 0
+        let top = max(0, inkTop - room)
+        let bottom = min(height, bandTop + room)
+        let x0 = max(0, firstColumn - room)
+        let x1 = min(width, lastColumn + 1 + room)
+        return CGRect(x: x0, y: top, width: x1 - x0, height: bottom - max(0, top))
+    }
+
     /// Enlarges the crop so tiny sub-subscripts occupy more pixels. Bicubic
     /// resampling of a crisp TeX render stays readable; nearest-neighbour turns
     /// the strokes into blocks the model misreads.
