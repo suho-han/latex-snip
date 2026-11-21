@@ -69,6 +69,8 @@ public enum SnipPipeline {
         public let raw: String
         /// a second, decorrelated read disagreed with the first one
         public let alternative: String?
+        /// the tail re-read replaced script markers (`^` became `_` or back)
+        public let tailFlipped: Int
         /// the crop looks like a sentence, not a formula: show it, do not copy it
         public var looksLikeProse: Bool { LatexSanitizer.looksLikeProse(latex) }
         public var proseNote: String? {
@@ -90,14 +92,24 @@ public enum SnipPipeline {
             throw RecognizerError.empty("선택한 영역이 비어 있습니다. 수식이 보이는 부분을 다시 선택해 주세요.")
         }
         let scale = max(1, SettingsStore.shared.recognizeScale)
-        let latex = try await read(image, scale: scale, inverted: false, recognizer: recognizer)
+        var latex = try await read(image, scale: scale, inverted: false, recognizer: recognizer)
+        if SettingsStore.shared.segmentedRead {
+            latex = await segmentedReading(image, scale: scale, whole: latex, recognizer: recognizer)
+        }
+        var tailFlips = 0
+        if SettingsStore.shared.tailFix, ScriptTail.hasNestedScript(latex) {
+            let outcome = await tailReading(image, scale: scale, whole: latex, recognizer: recognizer)
+            latex = outcome.latex
+            tailFlips = outcome.flips
+        }
         let crossCheck = try await secondOpinion(image: image, scale: scale,
                                                  first: latex, recognizer: recognizer)
         func finish(_ value: String, note: String?) -> Transcription {
             Transcription(latex: value,
                           note: note ?? crossCheck.note,
                           raw: latex,
-                          alternative: crossCheck.alternative)
+                          alternative: crossCheck.alternative,
+                          tailFlipped: tailFlips)
         }
         guard SettingsStore.shared.radicalFix else { return finish(latex, note: nil) }
         guard latex.contains("\\sqrt") else {
@@ -139,6 +151,47 @@ public enum SnipPipeline {
     struct CrossCheck {
         let note: String?
         let alternative: String?
+    }
+
+    /// Re-reads the part after the last wide gap and adopts its script markers
+    /// where the two readings differ in nothing else.
+    static func tailReading(_ image: CGImage, scale: Int, whole: String,
+                            recognizer: LatexRecognizing) async -> (latex: String, flips: Int) {
+        let rectangles = ImageTools.verticalSegments(image)
+        guard rectangles.count > 1 else { return (whole, 0) }
+        let startX = rectangles[rectangles.count - 2].origin.x
+        let tailRect = CGRect(x: startX, y: 0,
+                              width: CGFloat(image.width) - startX,
+                              height: CGFloat(image.height))
+        guard let crop = image.cropping(to: tailRect),
+              let tailRead = try? await read(crop, scale: scale, inverted: false, recognizer: recognizer) else {
+            return (whole, 0)
+        }
+        guard let repair = ScriptTail.reconcile(whole: whole, tailRead: tailRead) else {
+            Log.shared.write("tail: no script-only difference tail=\(tailRead)")
+            return (whole, 0)
+        }
+        Log.shared.write("tail: flips=\(repair.flips) matched=\(repair.matched) -> \(repair.latex)")
+        return (repair.latex, repair.flips)
+    }
+
+    /// Reads each empty-strip-delimited segment on its own and joins the pieces.
+    /// Kept behind a setting until the measured numbers justify it.
+    static func segmentedReading(_ image: CGImage, scale: Int, whole: String,
+                                 recognizer: LatexRecognizing) async -> String {
+        let rectangles = ImageTools.verticalSegments(image)
+        guard rectangles.count > 1, rectangles.count <= 6 else { return whole }
+        var pieces: [String] = []
+        for rect in rectangles {
+            guard let crop = image.cropping(to: rect),
+                  let piece = try? await read(crop, scale: scale, inverted: false, recognizer: recognizer) else {
+                return whole
+            }
+            pieces.append(piece.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let joined = LatexSanitizer.sanitize(pieces.joined(separator: " "))
+        Log.shared.write("segments: \(rectangles.count) pieces -> \(joined)")
+        return joined
     }
 
     /// Reads the inverted crop and reports a disagreement instead of picking a

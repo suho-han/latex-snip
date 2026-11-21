@@ -35,6 +35,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
   LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (실험용, 이 실행에만)
+  LaTeXSnip --segments         빈 세로 띠에서 잘라 조각별로 읽기 (실험용)
   LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
   LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
   LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
@@ -83,6 +84,14 @@ if arguments.contains("--no-verify") {
 
 if let scale = value(for: "--scale", in: arguments), let factor = Int(scale) {
     SettingsStore.Overrides.scale = factor
+}
+
+if arguments.contains("--segments") {
+    SettingsStore.Overrides.segments = true
+}
+
+if arguments.contains("--tail-fix") {
+    SettingsStore.Overrides.tailFix = true
 }
 
 if arguments.contains("--permission") {
@@ -204,6 +213,11 @@ if let path = value(for: "--recognize", in: arguments) {
             printErr("[latexsnip] alt=\(alternative)")
         } else {
             printErr("[latexsnip] verify=same")
+        }
+        if transcription.tailFlipped > 0 {
+            printErr("[latexsnip] tail=flipped\(transcription.tailFlipped)")
+        } else {
+            printErr("[latexsnip] tail=none")
         }
         if transcription.raw != transcription.latex {
             printErr("[latexsnip] raw=\(transcription.raw)")
