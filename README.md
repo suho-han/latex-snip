@@ -142,7 +142,12 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     LaTeXSnip --permission | --selftest | --version | --help
     LaTeXSnip --backend applemodel|openai|codex --prompt "..."
     LaTeXSnip --recognize f.png --no-fix             # 근호 교정 끄고 원본 인식 확인
+    LaTeXSnip --recognize f.png --no-verify          # 두 번째 읽기(교차 확인) 끄기
+    LaTeXSnip --recognize f.png --scale 1            # 확대 배율 바꾸기 (기본 2)
+    LaTeXSnip --recognize f.png --tail-fix --nest-fix # 꼬리/위첨자 재읽기 (기본 켜짐)
     LaTeXSnip --backends                            # 이 빌드가 제공하는 엔진 목록
+
+`--recognize` 는 `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=`, `prose=` 를 stderr로 알려줍니다.
 
 `--simulate-snip` 은 앱과 **같은** `SnipPipeline` (크롭 → 인식 → 정리)을 타므로, 화면 기록 권한 없이도 파이프라인 전체를 검증할 수 있습니다.
 
