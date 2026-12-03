@@ -165,6 +165,16 @@ CASK="$ROOT/dist/latexsnip.rb"
   "$ROOT/packaging/latexsnip.rb.template" > "$CASK"
 echo "cask: $CASK"
 
+# Homebrew only loads casks from a tap, so the shipped file cannot be installed
+# by path; its Ruby syntax is checked here and `scripts/cask-verify.sh` does the
+# real install through a throwaway tap.
+if /usr/bin/ruby -c "$CASK" >/dev/null 2>&1; then
+  echo "cask syntax: ok"
+else
+  echo "error: cask is not valid Ruby" >&2
+  exit 1
+fi
+
 echo
 echo "bundle: $APP"
 echo "signing:  $SIGNING_NOTE"

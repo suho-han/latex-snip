@@ -2,15 +2,26 @@ cask "latexsnip" do
   version "__VERSION__"
   sha256 "__SHA__"
 
-  url "https://github.com/suho-han/latex-snip/releases/download/v__VERSION__/LaTeXSnip-__VERSION__.zip"
+  url "https://github.com/suho-han/latex-snip/releases/download/v#{version}/LaTeXSnip-#{version}.zip"
   name "LaTeXSnip"
   desc "Snip a formula from the screen and copy its LaTeX to the clipboard"
   homepage "https://github.com/suho-han/latex-snip"
 
+  livecheck do
+    skip "releases are pushed by hand"
+  end
+
   app "LaTeXSnip.app"
 
+  # Homebrew marks downloaded casks with the quarantine attribute, and macOS
+  # refuses a non-notarized app that carries it. The zip is signed with an Apple
+  # Development certificate, so stripping the attribute is enough to launch.
+  postflight do
+    system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{appdir}/LaTeXSnip.app"]
+  end
+
   zap trash: [
-    "~/Library/Preferences/LaTeXSnip.settings.plist",
+    "~/Library/Preferences/dev.suhohan.LaTeXSnip.plist",
     "~/Library/Logs/LaTeXSnip.log",
     "~/Library/Caches/dev.suhohan.LaTeXSnip",
   ]
@@ -18,7 +29,9 @@ cask "latexsnip" do
   caveats <<~EOS
     First run: allow LaTeXSnip under System Settings > Privacy & Security >
     Screen & System Audio Recording, then relaunch the app.
-    The app is ad-hoc signed (no Developer ID); Homebrew installs carry no
-    quarantine attribute, so Gatekeeper does not block it.
+
+    The app is signed with an Apple Development certificate (no Developer ID
+    and no notarization). Homebrew installs carry no quarantine attribute, so
+    Gatekeeper does not block it.
   EOS
 end

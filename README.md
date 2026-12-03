@@ -145,6 +145,8 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     LaTeXSnip --recognize f.png --no-verify          # 두 번째 읽기(교차 확인) 끄기
     LaTeXSnip --recognize f.png --scale 1            # 확대 배율 바꾸기 (기본 2)
     LaTeXSnip --recognize f.png --tail-fix --nest-fix # 꼬리/위첨자 재읽기 (기본 켜짐)
+    LaTeXSnip --recognize f.png --frac-fix            # 중첩 분수 재조립 (기본 켜짐)
+    LaTeXSnip --warmup --deadline 15                 # 콜드/웜 측정, 모델 데드라인
     LaTeXSnip --backends                            # 이 빌드가 제공하는 엔진 목록
 
 `--recognize` 는 `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=`, `prose=` 를 stderr로 알려줍니다.
@@ -261,6 +263,22 @@ TeX로 렌더한 수식 40개(근호·분수·연산자·악센트·스크립트
 - 두 배율 모두 통과하면 **더 많이 담은 쪽** 채택 — 3배에서 분자를 `a` 로 얕게 읽는 경우가 있어서요
 
 측정: 중첩 분수 전용 10개 **8/10 → 10/10**, 40개 수식 38/40 → **39/40**(회귀 0).
+
+## 첫 실행 · 타임아웃 · cask 설치
+
+**첫 실행 안내** — 처음 실행할 때 한 번만 뜹니다: 단축키, 인식 엔진(기기 내/네트워크), 화면 기록 권한 상태를 알려주고, 권한이 없으면 바로 설정 화면을 엽니다.
+
+**모델 워밍업** — 앱이 시작되면 작은 이미지로 모델을 미리 한 번 돌립니다(`Warmup`). 측정: 같은 프로세스에서 첫 호출 **0.91초** → 두 번째 **0.19초**, 실제 수식 크롭에서는 2.4초 → 1.3초. 워밍업이 없으면 사용자의 첫 캡처가 그 값을 냅니다. `--no-warmup`, 설정 `warmupModel` 로 끌 수 있습니다.
+
+**모델 타임아웃** — 한 번의 호출에 **15초** 데드라인을 걸고(`AsyncDeadline`), 넘으면 한 번 재시도한 뒤 명확한 메시지로 실패합니다. 예전에는 모델이 멈추면 캡처 HUD가 끝없이 돌았습니다. `--deadline <초>` 로 조정.
+
+**cask 설치** — Homebrew는 경로에 있는 cask 파일을 설치하지 못하므로 `scripts/cask-verify.sh` 가 임시 tap을 만들어 실제로 설치·검증합니다. 검증 항목: 서명 체인, quarantine 제거(postflight), 셀프테스트, 그리고 제거 후 `install.sh` 로 복구.
+
+```
+signature: ok / Authority=Apple Development / quarantine: absent / 14/14 checks passed
+```
+
+Homebrew는 받은 cask에 quarantine을 붙이고, 그 상태로는 미공증 앱이 실행되지 않습니다. 그래서 cask에 `postflight`로 `xattr -dr com.apple.quarantine` 을 넣었습니다(넣기 전 실측: quarantine PRESENT).
 
 ## 회귀 게이트 `./scripts/regress.sh`
 

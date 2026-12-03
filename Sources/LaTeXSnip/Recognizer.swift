@@ -258,19 +258,37 @@ public struct AppleOnDeviceRecognizer: LatexRecognizing {
             ? "Transcribe the formula in this image into a single LaTeX expression."
             : prompt
 
-        let response: LanguageModelSession.Response<String>
-        do {
-            response = try await session.respond {
-                instruction
-                Attachment(image)
+        // The model sometimes answers in 1.3 s and sometimes stalls; a stuck
+        // call used to leave the capture HUD spinning with no way out.
+        let deadline = SettingsStore.shared.modelTimeoutSeconds
+        var attempt = 0
+        var response: LanguageModelSession.Response<String>?
+        while attempt < 2 {
+            attempt += 1
+            do {
+                response = try await AsyncDeadline.run(seconds: deadline) {
+                    try await session.respond {
+                        instruction
+                        Attachment(image)
+                    }
+                }
+                break
+            } catch is AsyncDeadline.Expired {
+                Log.shared.write("model: no answer within \(deadline)s (attempt \(attempt))")
+                guard attempt < 2 else {
+                    throw RecognizerError.failed("온디바이스 모델이 \(Int(deadline))초 안에 응답하지 않았습니다. 한 번 더 시도했지만 같았습니다 — 잠시 뒤 다시 선택해 주세요.")
+                }
+            } catch let error as LanguageModelError {
+                // The permissive guardrail still refuses now and then. Say what
+                // happened in plain words instead of echoing Apple's wording.
+                if case .guardrailViolation = error {
+                    throw RecognizerError.failed("이미지를 수식으로 읽을 수 없다고 판단했습니다(안전 필터). 영역을 조금 넓게 잡고 다시 시도해 주세요.")
+                }
+                throw RecognizerError.failed(error.localizedDescription)
             }
-        } catch let error as LanguageModelError {
-            // The permissive guardrail still refuses now and then. Say what
-            // happened in plain words instead of echoing Apple's wording.
-            if case .guardrailViolation = error {
-                throw RecognizerError.failed("이미지를 수식으로 읽을 수 없다고 판단했습니다(안전 필터). 영역을 조금 넓게 잡고 다시 시도해 주세요.")
-            }
-            throw RecognizerError.failed(error.localizedDescription)
+        }
+        guard let response else {
+            throw RecognizerError.failed("온디바이스 모델이 응답하지 않았습니다.")
         }
 
         let latex = LatexSanitizer.sanitize(response.content)

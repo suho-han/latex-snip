@@ -47,14 +47,16 @@ public final class SettingsStore {
         public static var verifyRead: Bool?
         /// CLI-only experiment: enlarge the crop before reading (`--scale N`).
         public static var scale: Int?
-        /// CLI-only experiment: read the crop in segments split at empty strips.
-        public static var segments: Bool?
         /// CLI-only experiment: re-read the tail and adopt its script markers.
         public static var tailFix: Bool?
         /// CLI-only experiment: re-read the superscript block to recover nesting.
         public static var nestFix: Bool?
         /// CLI-only experiment: rebuild a nested fraction from its two halves.
         public static var fracFix: Bool?
+        /// CLI-only: model deadline in seconds (`--deadline`).
+        public static var modelTimeout: Double?
+        /// CLI-only: force warmup off (`--no-warmup`).
+        public static var warmup: Bool?
     }
 
     private enum Key {
@@ -71,10 +73,12 @@ public final class SettingsStore {
         static let radicalFix = "radicalFix"
         static let verifyRead = "verifyRead"
         static let recognizeScale = "recognizeScale"
-        static let segmentedRead = "segmentedRead"
         static let tailFix = "tailFix"
         static let nestFix = "nestFix"
         static let fracFix = "fracFix"
+        static let modelTimeout = "modelTimeout"
+        static let warmup = "warmup"
+        static let hasOnboarded = "hasOnboarded"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -174,6 +178,30 @@ public final class SettingsStore {
         set { defaults.set(newValue, forKey: Key.verifyRead) }
     }
 
+    /// Loads the on-device model right after launch so the first snip does not
+    /// pay for it (measured 2.6 s cold vs 1.3 s warm).
+    public var warmupModel: Bool {
+        get { Overrides.warmup ?? (defaults.object(forKey: Key.warmup) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Key.warmup) }
+    }
+
+    /// Set after the first-launch explanation has been shown once.
+    public var hasOnboarded: Bool {
+        get { defaults.object(forKey: Key.hasOnboarded) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Key.hasOnboarded) }
+    }
+
+    /// How long a single model call may take before it is retried once and then
+    /// reported as a failure. Generous: a healthy call is 1.3–2 s.
+    public var modelTimeoutSeconds: Double {
+        get {
+            if let override = Overrides.modelTimeout { return override }
+            let stored = defaults.double(forKey: Key.modelTimeout)
+            return stored > 0 ? stored : 15
+        }
+        set { defaults.set(newValue, forKey: Key.modelTimeout) }
+    }
+
     /// Rebuilds a nested fraction from the picture instead of trusting the
     /// whole-line reading, which invents a clause on this shape.
     public var fracFix: Bool {
@@ -192,15 +220,6 @@ public final class SettingsStore {
     public var tailFix: Bool {
         get { Overrides.tailFix ?? (defaults.object(forKey: Key.tailFix) as? Bool ?? true) }
         set { defaults.set(newValue, forKey: Key.tailFix) }
-    }
-
-    /// Reads the crop as separate segments split at empty vertical strips.
-    /// Experimental: the model sometimes carries the script level from one part
-    /// of a line into the next (`a_{b_{c}} + d^{e^{f}}` came back with the last
-    /// script flipped); a segment read does not see the earlier part.
-    public var segmentedRead: Bool {
-        get { Overrides.segments ?? (defaults.object(forKey: Key.segmentedRead) as? Bool ?? false) }
-        set { defaults.set(newValue, forKey: Key.segmentedRead) }
     }
 
     /// How much the crop is enlarged before it reaches the model. 2 is measured

@@ -36,6 +36,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         Log.shared.write("launch: requirement=\(Diagnostics.designatedRequirement()) adhoc-pinned=\(Diagnostics.isAdHocPinnedToCdhash())")
         setupStatusItem()
         registerHotKey()
+        Warmup.schedule(settings: settings)
+        showFirstRunGuideIfNeeded()
 
         NotificationCenter.default.addObserver(forName: .latexSnipHotKeyChanged, object: nil, queue: .main) { [weak self] _ in
             self?.registerHotKey()
@@ -142,7 +144,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         settingsItem.target = self
         menu.addItem(settingsItem)
 
-        let permissionTitle = ScreenCapture.isTrusted ? "화면 기록 권한: 허용됨" : "화면 기록 권한 요청…"
+        let permissionTitle = ScreenCapture.isTrusted ? "화면 기록 권한: 허용됨" : "⚠️ 화면 기록 권한: 꺼짐 — 요청하기"
         let permissionItem = NSMenuItem(title: permissionTitle, action: #selector(permissionAction), keyEquivalent: "")
         permissionItem.target = self
         menu.addItem(permissionItem)
@@ -179,6 +181,32 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         }
         statusItem?.button?.toolTip = "LaTeXSnip — " + HotKeyNames.describe(keyCode: settings.hotKeyCode,
                                                                             modifiers: settings.hotKeyModifiers)
+    }
+
+    /// One short explanation the first time the app runs: what the hotkey is,
+    /// whether screen recording is granted, and which engine does the reading.
+    private func showFirstRunGuideIfNeeded() {
+        guard !settings.hasOnboarded else { return }
+        settings.hasOnboarded = true
+        let trusted = ScreenCapture.isTrusted
+        let alert = NSAlert()
+        alert.messageText = "LaTeXSnip 준비 완료"
+        var lines: [String] = []
+        lines.append("단축키 " + HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers) + " 로 화면을 고정하고, 두 번 클릭해 수식을 선택하세요.")
+        lines.append("인식 엔진: " + settings.backend.title + (settings.backend == .applemodel ? " (기기 안에서 처리, 네트워크 전송 없음)" : " (네트워크 사용)"))
+        if !trusted {
+            lines.append("⚠️ 화면 기록 권한이 아직 없습니다. 아래 버튼으로 켠 뒤 앱을 다시 실행하세요.")
+        }
+        if let hint = AppleModelStatus.hint {
+            lines.append(hint)
+        }
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: trusted ? "시작하기" : "권한 설정 열기")
+        alert.addButton(withTitle: "나중에")
+        if alert.runModal() == .alertFirstButtonReturn, !trusted {
+            _ = ScreenCapture.requestPermission()
+            openSystemSettingsPrivacy()
+        }
     }
 
     private func capture() {

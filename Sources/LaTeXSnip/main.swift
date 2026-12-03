@@ -34,8 +34,9 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --backend <name>     codex | openai (일회성 override, 기본은 온디바이스)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
+  LaTeXSnip --warmup            첫 호출(콜드)과 두 번째(웜) 시간 비교
+  LaTeXSnip --deadline <초>     모델 응답 데드라인 (기본 15초)
   LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (실험용, 이 실행에만)
-  LaTeXSnip --segments         빈 세로 띠에서 잘라 조각별로 읽기 (실험용)
   LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
   LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
   LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
@@ -86,10 +87,6 @@ if let scale = value(for: "--scale", in: arguments), let factor = Int(scale) {
     SettingsStore.Overrides.scale = factor
 }
 
-if arguments.contains("--segments") {
-    SettingsStore.Overrides.segments = true
-}
-
 if arguments.contains("--tail-fix") {
     SettingsStore.Overrides.tailFix = true
 }
@@ -100,6 +97,32 @@ if arguments.contains("--nest-fix") {
 
 if arguments.contains("--frac-fix") {
     SettingsStore.Overrides.fracFix = true
+}
+
+if let deadline = value(for: "--deadline", in: arguments), let seconds = Double(deadline) {
+    SettingsStore.Overrides.modelTimeout = seconds
+}
+
+if arguments.contains("--no-warmup") {
+    SettingsStore.Overrides.warmup = false
+}
+
+if arguments.contains("--warmup") {
+    // cold vs warm inside one process: the app warms once at launch, so this
+    // shows what the first snip would have paid
+    let recognizer = RecognizerFactory.make(settings: SettingsStore.shared)
+    guard let image = Warmup.sampleImage(), let png = try? ImageTools.png(image) else {
+        printErr("샘플 이미지를 만들 수 없습니다")
+        exit(2)
+    }
+    let coldStart = Date()
+    _ = runBlocking { try await recognizer.recognize(png: png) }
+    let cold = Date().timeIntervalSince(coldStart)
+    let warmStart = Date()
+    _ = runBlocking { try await recognizer.recognize(png: png) }
+    let warm = Date().timeIntervalSince(warmStart)
+    printOut("cold=\(String(format: "%.2f", cold))s warm=\(String(format: "%.2f", warm))s")
+    exit(0)
 }
 
 if arguments.contains("--permission") {

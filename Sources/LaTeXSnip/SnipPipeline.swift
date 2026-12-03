@@ -93,9 +93,6 @@ public enum SnipPipeline {
         }
         let scale = max(1, SettingsStore.shared.recognizeScale)
         var latex = try await read(image, scale: scale, inverted: false, recognizer: recognizer)
-        if SettingsStore.shared.segmentedRead {
-            latex = await segmentedReading(image, scale: scale, whole: latex, recognizer: recognizer)
-        }
         if SettingsStore.shared.fracFix { latex = await fractionReading(image, scale: scale, whole: latex, recognizer: recognizer) }
         var nestFixes = 0
         if SettingsStore.shared.nestFix { latex = await nestReading(image, scale: scale, whole: latex, recognizer: recognizer)
@@ -251,25 +248,6 @@ public enum SnipPipeline {
         }
         Log.shared.write("tail: flips=\(repair.flips) matched=\(repair.matched) -> \(repair.latex)")
         return (repair.latex, repair.flips)
-    }
-
-    /// Reads each empty-strip-delimited segment on its own and joins the pieces.
-    /// Kept behind a setting until the measured numbers justify it.
-    static func segmentedReading(_ image: CGImage, scale: Int, whole: String,
-                                 recognizer: LatexRecognizing) async -> String {
-        let rectangles = ImageTools.verticalSegments(image)
-        guard rectangles.count > 1, rectangles.count <= 6 else { return whole }
-        var pieces: [String] = []
-        for rect in rectangles {
-            guard let crop = image.cropping(to: rect),
-                  let piece = try? await read(crop, scale: scale, inverted: false, recognizer: recognizer) else {
-                return whole
-            }
-            pieces.append(piece.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        let joined = LatexSanitizer.sanitize(pieces.joined(separator: " "))
-        Log.shared.write("segments: \(rectangles.count) pieces -> \(joined)")
-        return joined
     }
 
     /// Reads the inverted crop and reports a disagreement instead of picking a
