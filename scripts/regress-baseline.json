@@ -1,0 +1,14 @@
+{
+ "formula": {
+  "minimum": 40,
+  "total": 40
+ },
+ "frac": {
+  "minimum": 10,
+  "total": 10
+ },
+ "script": {
+  "minimum": 9,
+  "total": 12
+ }
+}

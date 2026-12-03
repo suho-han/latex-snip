@@ -98,6 +98,10 @@ if arguments.contains("--nest-fix") {
     SettingsStore.Overrides.nestFix = true
 }
 
+if arguments.contains("--frac-fix") {
+    SettingsStore.Overrides.fracFix = true
+}
+
 if arguments.contains("--permission") {
     let trusted = ScreenCapture.isTrusted
     printOut("cdhash: \(Diagnostics.cdhash())")

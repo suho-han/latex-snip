@@ -96,6 +96,7 @@ public enum SnipPipeline {
         if SettingsStore.shared.segmentedRead {
             latex = await segmentedReading(image, scale: scale, whole: latex, recognizer: recognizer)
         }
+        if SettingsStore.shared.fracFix { latex = await fractionReading(image, scale: scale, whole: latex, recognizer: recognizer) }
         var nestFixes = 0
         if SettingsStore.shared.nestFix { latex = await nestReading(image, scale: scale, whole: latex, recognizer: recognizer)
         }
@@ -154,6 +155,47 @@ public enum SnipPipeline {
     struct CrossCheck {
         let note: String?
         let alternative: String?
+    }
+
+    /// Rebuilds a nested fraction from its numerator and denominator: the model
+    /// invents a clause on this shape (measured), and the bar geometry says
+    /// exactly where the two halves are.
+    static func fractionReading(_ image: CGImage, scale: Int, whole: String,
+                                recognizer: LatexRecognizing) async -> String {
+        guard whole.contains("\\frac") else { return whole }
+        let bars = FractionRemedy.bars(in: image)
+        guard let outer = FractionRemedy.outerBar(of: bars),
+              let regions = FractionRemedy.regions(for: outer, in: image),
+              let numeratorCrop = image.cropping(to: regions.numerator),
+              let denominatorCrop = image.cropping(to: regions.denominator) else {
+            return whole
+        }
+        // the same half is read differently at different enlargements
+        // (`\frac{a}{b}` at 2x and 4x, `\frac{a}{h}` at 3x), so a reading that
+        // introduces an unknown symbol is simply skipped and the next scale tried
+        // A half can come back shallower at one enlargement (`a` instead of
+        // `\frac{a}{b}`) and both readings pass the token check, so every scale
+        // is read and the one that keeps the most of the picture wins.
+        var candidates: [(latex: String, tokens: Int)] = []
+        var rejected: [String] = []
+        for factor in [max(3, scale), 4] {
+            guard let numerator = try? await read(numeratorCrop, scale: factor, inverted: false, recognizer: recognizer),
+                  let denominator = try? await read(denominatorCrop, scale: factor, inverted: false, recognizer: recognizer) else {
+                continue
+            }
+            let rebuilt = LatexSanitizer.sanitize("\\frac{" + numerator + "}{" + denominator + "}")
+            if FractionRemedy.shouldAdopt(rebuilt: rebuilt, whole: whole) {
+                candidates.append((rebuilt, FractionRemedy.tokens(rebuilt).count))
+            } else {
+                rejected.append("\(factor)x:\(rebuilt)")
+            }
+        }
+        guard let best = candidates.max(by: { $0.tokens < $1.tokens }) else {
+            Log.shared.write("frac: rejected \(rejected.joined(separator: " | ")) whole=\(whole)")
+            return whole
+        }
+        Log.shared.write("frac: bar=\(outer.x0)...\(outer.x1)@\(outer.y) rebuilt=\(best.latex) (was \(whole))")
+        return best.latex
     }
 
     /// Reads the superscript block on its own and puts back the nesting the

@@ -4,3 +4,4 @@ dist/
 .build/
 .build-probe/
 .build-noai/
+.build/regress/

@@ -53,6 +53,8 @@ public final class SettingsStore {
         public static var tailFix: Bool?
         /// CLI-only experiment: re-read the superscript block to recover nesting.
         public static var nestFix: Bool?
+        /// CLI-only experiment: rebuild a nested fraction from its two halves.
+        public static var fracFix: Bool?
     }
 
     private enum Key {
@@ -72,6 +74,7 @@ public final class SettingsStore {
         static let segmentedRead = "segmentedRead"
         static let tailFix = "tailFix"
         static let nestFix = "nestFix"
+        static let fracFix = "fracFix"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -169,6 +172,13 @@ public final class SettingsStore {
     public var verifyRead: Bool {
         get { Overrides.verifyRead ?? (defaults.object(forKey: Key.verifyRead) as? Bool ?? true) }
         set { defaults.set(newValue, forKey: Key.verifyRead) }
+    }
+
+    /// Rebuilds a nested fraction from the picture instead of trusting the
+    /// whole-line reading, which invents a clause on this shape.
+    public var fracFix: Bool {
+        get { Overrides.fracFix ?? (defaults.object(forKey: Key.fracFix) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Key.fracFix) }
     }
 
     /// Re-reads the superscript block on its own to recover a flattened nesting.
