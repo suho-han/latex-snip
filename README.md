@@ -88,6 +88,22 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 - 메뉴 막대: 새 커밋이 있으면 "업데이트: N개 커밋 — …" 항목이 생기고, 누르면 확인 후 적용한다.
 - 원격을 GitHub 비공개 저장소로 바꾸려면 `git remote set-url origin git@github.com:<user>/latex-snip.git` 만 하면 된다(앱은 손대지 않는다).
 
+### 자동 업데이트가 안 될 때
+
+    LaTeXSnip --update-check        # 어느 단계에서 막혔는지 먼저 본다
+    tail -20 ~/Library/Logs/LaTeXSnip.log
+    tail -40 ~/Library/Logs/LaTeXSnip-update.log
+
+| 증상 | 원인 | 조치 |
+|---|---|---|
+| `failed` 원격이 없습니다 | zip·복사로 만든 체크아웃 | `git remote add origin <url>` |
+| `failed` git fetch 실패 | 그 기기가 원격에 못 붙는다(원격 Mac 이 꺼져 있거나 ssh 키 없음) | tailscale·ssh 확인, 또는 GitHub 원격으로 바꾼다 |
+| `blocked` 커밋하지 않은 수정 N개 | 체크아웃에 로컬 수정이 있다 | 커밋하거나 stash — 앱은 덮어쓰지 않는다 |
+| `blocked` 로컬 커밋이 원격에 없습니다 | 이력이 갈라졌다 | `git pull --rebase` 로 정리 |
+| 확인은 되는데 적용이 안 된다 | "자동 업데이트"가 꺼져 있다(기본값) | 설정 창에서 켜거나 `--update-apply` |
+| 확인 자체가 안 된다 | "주기적으로 확인"이 꺼져 있다 | 설정 창에서 켜면 다음 시작부터 20초 뒤 첫 확인 |
+
+
 ## 서명 없이 동작하는 이유 (중요)
 
 | 요소 | 상태 |
