@@ -46,9 +46,10 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 
 개발 중인 빌드를 두 번째 Mac 에서 그대로 돌려 보려면 저장소를 클론해 **그 기기에서 빌드**한다.
 
-    # 이 Mac 의 체크아웃을 원격처럼 쓴다
+    # 이 Mac(원본 체크아웃)에서: 체크아웃을 원격처럼 쓴다
     git init --bare ~/git/latex-snip.git
-    git remote add origin ~/git/latex-snip.git
+    cd ~/Projects/latex-snip
+    git remote add origin ~/git/latex-snip.git      # 이미 origin 이 있으면 건너뛴다
     git push -u origin main
 
     # 다른 Mac 에서 (tailscale 주소는 tailscale status 로 확인)
