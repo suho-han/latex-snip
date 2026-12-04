@@ -245,7 +245,6 @@ public final class Updater {
 
     public static let plistRepoPathKey = "LaTeXSnipRepoPath"
     public static let plistCommitKey = "LaTeXSnipSourceCommit"
-    public static let plistBranchKey = "LaTeXSnipSourceBranch"
 
     private let runner: GitRunner
     private let fileManager: FileManager

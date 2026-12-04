@@ -280,7 +280,9 @@ final class SettingsViewController: NSViewController {
         settings.updateAutoApply = updateApplyCheck.state == .on
         let index = max(0, min(updateIntervalPopup.indexOfSelectedItem, updateIntervals.count - 1))
         settings.updateIntervalMinutes = updateIntervals[index]
-        UpdateScheduler.shared.start()
+        // Only the app's own store owns the scheduler; an injected store (tests)
+        // must not arm a real timer.
+        if settings === SettingsStore.shared { UpdateScheduler.shared.start() }
     }
 
     @objc private func updateChecksToggled() {
@@ -361,7 +363,7 @@ final class SettingsViewController: NSViewController {
         settings.updateAutoApply = false
         settings.updateIntervalMinutes = 360
         loadValues()
-        UpdateScheduler.shared.start()
+        if settings === SettingsStore.shared { UpdateScheduler.shared.start() }
     }
 }
 
