@@ -18,7 +18,18 @@ final class SettingsWindowController: NSWindowController {
 }
 
 final class SettingsViewController: NSViewController {
-    private let settings = SettingsStore.shared
+    private let settings: SettingsStore
+
+    init(settings: SettingsStore = .shared) {
+        self.settings = settings
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// Exposed so a test can exercise the same path the Save button uses.
+    func saveForTesting() { save() }
 
     private let backendPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let codexPathField = NSTextField()
@@ -27,6 +38,11 @@ final class SettingsViewController: NSViewController {
     private let apiKeyField = NSSecureTextField()
     private let promptView = NSTextView()
     private let recorder = HotKeyRecorderView()
+    private let verifyCheck = NSButton(checkboxWithTitle: "두 번 읽어 교차 확인 (느려지지만 지어낸 내용을 잡습니다)", target: nil, action: nil)
+    private let scaleCheck = NSButton(checkboxWithTitle: "읽기 전에 2배 확대 (작은 아래첨자·굵은 글씨)", target: nil, action: nil)
+    private let nestedCheck = NSButton(checkboxWithTitle: "첨자·위첨자 재읽기 (d^{e^{f}}, T^{k^{l}} 같은 중첩 복구)", target: nil, action: nil)
+    private let fracCheck = NSButton(checkboxWithTitle: "중첩 분수는 그림에서 다시 조립", target: nil, action: nil)
+    private let warmupCheck = NSButton(checkboxWithTitle: "시작할 때 모델 미리 데우기 (첫 캡처가 빨라집니다)", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
 
     override func loadView() {
@@ -118,6 +134,11 @@ final class SettingsViewController: NSViewController {
         hint.maximumNumberOfLines = 3
         hint.preferredMaxLayoutWidth = 520
 
+        let advanced = NSStackView(views: [verifyCheck, scaleCheck, nestedCheck, fracCheck, warmupCheck])
+        advanced.orientation = .vertical
+        advanced.alignment = .leading
+        advanced.spacing = 6
+
         let stack = NSStackView(views: [
             row("인식 엔진", backendPopup),
             row("codex 경로", codexPathField),
@@ -126,6 +147,7 @@ final class SettingsViewController: NSViewController {
             row("API 키", apiKeyField),
             row("단축키", recorder),
             row("프롬프트", promptScroll),
+            row("인식", advanced),
             buttonRow,
             hint,
             statusLabel,
@@ -151,6 +173,11 @@ final class SettingsViewController: NSViewController {
         promptView.string = settings.prompt
         recorder.keyCode = settings.hotKeyCode
         recorder.modifiers = settings.hotKeyModifiers
+        verifyCheck.state = settings.verifyRead ? .on : .off
+        scaleCheck.state = settings.recognizeScale > 1 ? .on : .off
+        nestedCheck.state = (settings.tailFix && settings.nestFix) ? .on : .off
+        fracCheck.state = settings.fracFix ? .on : .off
+        warmupCheck.state = settings.warmupModel ? .on : .off
         updateStatus()
         updateFieldStates()
     }
@@ -182,6 +209,12 @@ final class SettingsViewController: NSViewController {
         settings.prompt = promptView.string
         settings.hotKeyCode = recorder.keyCode
         settings.hotKeyModifiers = recorder.modifiers
+        settings.verifyRead = verifyCheck.state == .on
+        settings.recognizeScale = scaleCheck.state == .on ? 2 : 1
+        settings.tailFix = nestedCheck.state == .on
+        settings.nestFix = nestedCheck.state == .on
+        settings.fracFix = fracCheck.state == .on
+        settings.warmupModel = warmupCheck.state == .on
         NotificationCenter.default.post(name: .latexSnipHotKeyChanged, object: nil)
         Log.shared.write("settings saved: backend=\(settings.backend.rawValue) hotkey=\(HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers))")
         updateStatus()

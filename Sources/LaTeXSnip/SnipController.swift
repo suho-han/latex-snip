@@ -140,7 +140,7 @@ public final class SnipController {
                 self.lastError = nil
                 let elapsed = String(format: "%.1f", Date().timeIntervalSince(started))
                 let alt = transcription.alternative.map { " alt=\($0)" } ?? ""
-                Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) prose=\(prose) latex=\(latex)\(alt)")
+                Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) prose=\(prose) latex=\(Log.preview(latex))\(alt)")
                 HUD.shared.hide()
                 let note = prose ? transcription.proseNote : transcription.note
                 self.preview.show(latex: latex, near: rect, on: outcome.screenFrame,

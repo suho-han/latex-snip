@@ -31,15 +31,20 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip                      메뉴 막대 앱으로 실행 (단축키 ⌃⌥⌘L)
   LaTeXSnip --recognize <png>    이미지 파일을 LaTeX로 변환해 표준출력 (--copy 로 클립보드 복사)
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
-  LaTeXSnip --backend <name>     codex | openai (일회성 override, 기본은 온디바이스)
+  LaTeXSnip --backend <name>     applemodel | codex | openai (일회성 override, 기본은 온디바이스)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
-  LaTeXSnip --warmup            첫 호출(콜드)과 두 번째(웜) 시간 비교
+  LaTeXSnip --frac-fix --tail-fix --nest-fix   각 교정 켜기 (기본값은 모두 켜짐)
+  LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (기본 2, 이 실행에만)
   LaTeXSnip --deadline <초>     모델 응답 데드라인 (기본 15초)
-  LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (실험용, 이 실행에만)
-  LaTeXSnip --prompt <text>      인식 프롬프트 override (이 실행에만, 저장 안 함)
-  LaTeXSnip --permission         화면 기록 권한 상태 확인/요청
-  LaTeXSnip --selftest           내장 점검 (기하/sanitize/클립보드)
+  LaTeXSnip --warmup           첫 호출(콜드)과 두 번째(웜) 시간 비교
+  LaTeXSnip --no-warmup        이 실행에서 모델 미리 데우기 끄기
+  LaTeXSnip --simulate-snip <screen> --rect x,y,w,h   앱과 같은 파이프라인으로 캡처 흉내
+  LaTeXSnip --compose-screen <formula.png> <out.png>  캡처 테스트용 화면 합성
+  LaTeXSnip --demo-overlay <formula.png>             선택 오버레이 스모크 테스트
+  LaTeXSnip --demo-ui --demo-settings                UI 스모크 테스트
+  LaTeXSnip --render <out.png> --latex "<latex>"     미리보기 렌더러
+  LaTeXSnip --backends         이 빌드가 제공하는 엔진 목록
   LaTeXSnip --version
   LaTeXSnip --help
 """
@@ -152,6 +157,20 @@ if arguments.contains("--backends") {
 
 if arguments.contains("--selftest") {
     exit(SelfTest.run() ? 0 : 1)
+}
+
+if arguments.contains("--demo-settings") {
+    // Smoke test for the settings window after it gained the recognition
+    // switches: open it, let it lay out, close it.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let controller = SettingsWindowController()
+    controller.showWindow(nil)
+    Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { _ in
+        printOut("demo-settings: window opened without crashing")
+        exit(0)
+    }
+    app.run()
 }
 
 if arguments.contains("--demo-ui") {
