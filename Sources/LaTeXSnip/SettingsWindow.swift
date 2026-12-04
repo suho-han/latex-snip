@@ -46,9 +46,18 @@ final class SettingsViewController: NSViewController {
     private let accentCheck = NSButton(checkboxWithTitle: "그림에 없는 악센트(\\(\\dot 등) 제거", target: nil, action: nil)
     private let warmupCheck = NSButton(checkboxWithTitle: "시작할 때 모델 미리 데우기 (첫 캡처가 빨라집니다)", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
+    private let updateRepoField = NSTextField()
+    private let updateRemoteField = NSTextField()
+    private let updateCheckCheck = NSButton(checkboxWithTitle: "주기적으로 원격에 새 커밋 확인 (git fetch 만)", target: nil, action: nil)
+    private let updateApplyCheck = NSButton(checkboxWithTitle: "자동 업데이트 (새 커밋이 있으면 다시 빌드해 앱 재실행)", target: nil, action: nil)
+    private let updateIntervalPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let updateStatusLabel = NSTextField(labelWithString: "")
+    /// Minutes; index-matched with the popup titles below.
+    private let updateIntervals = [1, 15, 60, 360, 1440]
+    private let updateIntervalTitles = ["1분", "15분", "1시간", "6시간", "1일"]
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 560))
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 700))
     }
 
     override func viewDidLoad() {
@@ -141,6 +150,31 @@ final class SettingsViewController: NSViewController {
         advanced.alignment = .leading
         advanced.spacing = 6
 
+        updateRepoField.placeholderString = "~/Projects/latex-snip (비우면 빌드할 때 넣은 경로)"
+        updateRepoField.translatesAutoresizingMaskIntoConstraints = false
+        updateRepoField.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
+        updateRemoteField.placeholderString = "origin"
+        updateRemoteField.translatesAutoresizingMaskIntoConstraints = false
+        updateRemoteField.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        updateIntervalPopup.removeAllItems()
+        updateIntervalPopup.addItems(withTitles: updateIntervalTitles)
+        updateCheckCheck.target = self
+        updateCheckCheck.action = #selector(updateChecksToggled)
+        updateApplyCheck.target = self
+        updateApplyCheck.action = #selector(updateChecksToggled)
+        updateStatusLabel.font = .systemFont(ofSize: 11)
+        updateStatusLabel.textColor = .secondaryLabelColor
+        updateStatusLabel.lineBreakMode = .byWordWrapping
+        updateStatusLabel.maximumNumberOfLines = 3
+        updateStatusLabel.preferredMaxLayoutWidth = 520
+
+        let updateNowButton = NSButton(title: "지금 확인", target: self, action: #selector(checkUpdateNow))
+        updateNowButton.bezelStyle = .rounded
+        let updateSection = NSStackView(views: [updateCheckCheck, updateApplyCheck, updateNowButton])
+        updateSection.orientation = .vertical
+        updateSection.alignment = .leading
+        updateSection.spacing = 6
+
         let stack = NSStackView(views: [
             row("인식 엔진", backendPopup),
             row("codex 경로", codexPathField),
@@ -150,19 +184,41 @@ final class SettingsViewController: NSViewController {
             row("단축키", recorder),
             row("프롬프트", promptScroll),
             row("인식", advanced),
+            row("업데이트 소스", updateRepoField),
+            row("원격", updateRemoteField),
+            row("확인 주기", updateIntervalPopup),
+            row("업데이트", updateSection),
             buttonRow,
             hint,
+            updateStatusLabel,
             statusLabel,
         ])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+
+        // The window is fixed size and the form keeps growing, so the form
+        // scrolls instead of running off the bottom edge.
+        let content = NSView()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(stack)
+        let scroll = NSScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.documentView = content
+        view.addSubview(scroll)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            content.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
         ])
     }
 
@@ -182,6 +238,13 @@ final class SettingsViewController: NSViewController {
         boldCheck.state = settings.boldFix ? .on : .off
         accentCheck.state = settings.accentFix ? .on : .off
         warmupCheck.state = settings.warmupModel ? .on : .off
+        updateRepoField.stringValue = settings.updateRepoPath
+        updateRemoteField.stringValue = settings.updateRemote
+        updateIntervalPopup.selectItem(at: updateIntervals.firstIndex(of: settings.updateIntervalMinutes) ?? 3)
+        updateCheckCheck.state = settings.updateAutoCheck ? .on : .off
+        updateApplyCheck.state = settings.updateAutoApply ? .on : .off
+        updateApplyCheck.isEnabled = settings.updateAutoCheck
+        updateUpdateStatus()
         updateStatus()
         updateFieldStates()
     }
@@ -190,6 +253,52 @@ final class SettingsViewController: NSViewController {
         let trusted = ScreenCapture.isTrusted
         statusLabel.stringValue = "화면 기록 권한: " + (trusted ? "허용됨" : "없음 — 권한을 켠 뒤 앱을 재실행하세요")
         statusLabel.textColor = trusted ? .secondaryLabelColor : .systemRed
+    }
+
+    private func updateUpdateStatus() {
+        var text = settings.updateLastSummary.isEmpty ? "아직 확인한 적이 없습니다" : settings.updateLastSummary
+        if let checked = settings.updateLastCheckedAt {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MM-dd HH:mm"
+            text += " (마지막 확인 " + formatter.string(from: checked) + ")"
+        }
+        if let source = UpdateScheduler.shared.source {
+            let branch = source.branch.isEmpty ? "현재 브랜치" : source.branch
+            text += "\n소스: " + source.repoPath + " → " + source.remote + "/" + branch
+        } else {
+            text += "\n소스: 찾지 못했습니다 — 저장소 경로를 지정하거나 저장소 안에서 다시 빌드하세요"
+        }
+        updateStatusLabel.stringValue = text
+    }
+
+    /// Persists just the update fields (the "지금 확인" button must not close
+    /// the window the way Save does).
+    private func saveUpdateFields() {
+        settings.updateRepoPath = updateRepoField.stringValue.trimmingCharacters(in: .whitespaces)
+        settings.updateRemote = updateRemoteField.stringValue.trimmingCharacters(in: .whitespaces)
+        settings.updateAutoCheck = updateCheckCheck.state == .on
+        settings.updateAutoApply = updateApplyCheck.state == .on
+        let index = max(0, min(updateIntervalPopup.indexOfSelectedItem, updateIntervals.count - 1))
+        settings.updateIntervalMinutes = updateIntervals[index]
+        UpdateScheduler.shared.start()
+    }
+
+    @objc private func updateChecksToggled() {
+        updateApplyCheck.isEnabled = updateCheckCheck.state == .on
+    }
+
+    @objc private func checkUpdateNow() {
+        saveUpdateFields()
+        updateStatusLabel.stringValue = "확인 중…"
+        UpdateScheduler.shared.onReport = { [weak self] report in
+            self?.updateUpdateStatus()
+            if report.canApply {
+                self?.updateStatusLabel.stringValue = report.summary
+            }
+        }
+        DispatchQueue.global(qos: .utility).async {
+            UpdateScheduler.shared.checkNow(autoApply: false)
+        }
     }
 
     private func updateFieldStates() {
@@ -221,9 +330,11 @@ final class SettingsViewController: NSViewController {
         settings.boldFix = boldCheck.state == .on
         settings.accentFix = accentCheck.state == .on
         settings.warmupModel = warmupCheck.state == .on
+        saveUpdateFields()
         NotificationCenter.default.post(name: .latexSnipHotKeyChanged, object: nil)
-        Log.shared.write("settings saved: backend=\(settings.backend.rawValue) hotkey=\(HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers))")
+        Log.shared.write("settings saved: backend=\(settings.backend.rawValue) hotkey=\(HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers)) update-auto-check=\(settings.updateAutoCheck) update-auto-apply=\(settings.updateAutoApply) interval=\(settings.updateIntervalMinutes)m")
         updateStatus()
+        updateUpdateStatus()
         view.window?.close()
     }
 
@@ -237,14 +348,21 @@ final class SettingsViewController: NSViewController {
     }
 
     @objc private func resetDefaults() {
-        settings.backend = .codex
+        settings.backend = RecognizerBackend.defaultBackend
         settings.codexPath = SettingsStore.defaultCodexPath()
         settings.openAIModel = "gpt-4.1-mini"
         settings.openAIBaseURL = "https://api.openai.com/v1"
         settings.prompt = SettingsStore.defaultPrompt
         settings.hotKeyCode = 37
         settings.hotKeyModifiers = HotKeyNames.cmd | HotKeyNames.option | HotKeyNames.control
+        settings.updateRepoPath = ""
+        settings.updateRemote = "origin"
+        settings.updateBranch = ""
+        settings.updateAutoCheck = true
+        settings.updateAutoApply = false
+        settings.updateIntervalMinutes = 360
         loadValues()
+        UpdateScheduler.shared.start()
     }
 }
 

@@ -36,6 +36,11 @@ cp "$BIN" "$APP/Contents/MacOS/LaTeXSnip"
 cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# The installed app remembers which checkout built it, so the update check can
+# compare "what is installed" with "what the remote has" without guessing.
+SOURCE_COMMIT="$(/usr/bin/git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+SOURCE_BRANCH="$(/usr/bin/git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -71,6 +76,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <true/>
     <key>NSHumanReadableCopyright</key>
     <string>MIT License</string>
+    <key>LaTeXSnipRepoPath</key>
+    <string>$ROOT</string>
+    <key>LaTeXSnipSourceCommit</key>
+    <string>$SOURCE_COMMIT</string>
+    <key>LaTeXSnipSourceBranch</key>
+    <string>$SOURCE_BRANCH</string>
 </dict>
 </plist>
 PLIST

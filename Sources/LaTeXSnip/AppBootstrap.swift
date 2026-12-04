@@ -37,6 +37,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         setupStatusItem()
         registerHotKey()
         Warmup.schedule(settings: settings)
+        startUpdateChecks()
         showFirstRunGuideIfNeeded()
 
         NotificationCenter.default.addObserver(forName: .latexSnipHotKeyChanged, object: nil, queue: .main) { [weak self] _ in
@@ -140,6 +141,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
         menu.addItem(.separator())
 
+        if let report = UpdateScheduler.shared.lastReport, report.canApply {
+            let updateItem = NSMenuItem(title: "업데이트: " + report.summary,
+                                        action: #selector(applyUpdateAction),
+                                        keyEquivalent: "")
+            updateItem.target = self
+            updateItem.toolTip = "저장소를 fast-forward 하고 다시 빌드해 /Applications 를 교체한 뒤 앱을 재실행합니다 (로컬 수정이 있으면 중단)"
+            menu.addItem(updateItem)
+        } else {
+            let checkItem = NSMenuItem(title: "업데이트 확인", action: #selector(checkUpdateAction), keyEquivalent: "")
+            checkItem.target = self
+            checkItem.toolTip = settings.updateLastSummary
+            menu.addItem(checkItem)
+        }
+
         let settingsItem = NSMenuItem(title: "설정…", action: #selector(openSettingsAction), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -169,6 +184,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let quitItem = NSMenuItem(title: "종료", action: #selector(quitAction), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
+    }
+
+    /// Periodic git check. It only reports unless the user turned auto-update
+    /// on, and it never runs while a capture is open.
+    private func startUpdateChecks() {
+        let scheduler = UpdateScheduler.shared
+        scheduler.isIdle = { !SnipController.shared.isCapturing }
+        scheduler.onReport = { report in
+            Log.shared.write("update: menu shows '" + report.summary + "'")
+        }
+        scheduler.start()
     }
 
     private func registerHotKey() {
@@ -257,6 +283,48 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let history = settings.history
         guard sender.tag >= 0, sender.tag < history.count else { return }
         Clipboard.copy(history[sender.tag])
+    }
+
+    @objc private func checkUpdateAction() {
+        guard let source = UpdateScheduler.shared.source else {
+            showUpdateSourceMissing()
+            return
+        }
+        HUD.shared.show("업데이트 확인 중…", spinning: true, near: nil, duration: 8)
+        UpdateScheduler.shared.onReport = { report in
+            HUD.shared.show(report.summary, spinning: false, near: nil, duration: report.canApply ? 8 : 3)
+        }
+        DispatchQueue.global(qos: .utility).async {
+            Log.shared.write("update: manual check via menu (repo=\(source.repoPath))")
+            UpdateScheduler.shared.checkNow(autoApply: false)
+        }
+    }
+
+    @objc private func applyUpdateAction() {
+        let report = UpdateScheduler.shared.lastReport
+        let alert = NSAlert()
+        alert.messageText = "업데이트를 적용할까요?"
+        alert.informativeText = (report?.summary ?? "새 커밋을 확인한 뒤 적용합니다.") + "\n\n저장소를 fast-forward 하고(로컬 수정이 있으면 중단) 새로 빌드해 /Applications/LaTeXSnip.app 을 교체한 뒤 앱을 다시 실행합니다. 1~2분 걸리고 그동안은 앱을 쓸 수 없습니다."
+        alert.addButton(withTitle: "지금 업데이트")
+        alert.addButton(withTitle: "취소")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard UpdateScheduler.shared.source != nil else {
+            showUpdateSourceMissing()
+            return
+        }
+        HUD.shared.show("업데이트를 시작합니다 — 잠시 뒤 앱이 다시 실행됩니다", spinning: false, near: nil, duration: 6)
+        DispatchQueue.global(qos: .utility).async {
+            UpdateScheduler.shared.checkNow(autoApply: true)
+        }
+    }
+
+    private func showUpdateSourceMissing() {
+        let alert = NSAlert()
+        alert.messageText = "업데이트 소스를 찾지 못했습니다"
+        alert.informativeText = "설정 ▸ 업데이트 소스에 이 앱을 빌드한 git 저장소 경로를 지정하세요.\n예: ~/Projects/latex-snip"
+        alert.addButton(withTitle: "설정 열기")
+        alert.addButton(withTitle: "닫기")
+        if alert.runModal() == .alertFirstButtonReturn { openSettingsAction() }
     }
 
     @objc private func openSettingsAction() {

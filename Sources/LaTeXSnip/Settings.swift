@@ -63,6 +63,8 @@ public final class SettingsStore {
         public static var bold: Bool?
         /// CLI-only: force the accent check off (`--no-accent-fix`).
         public static var accent: Bool?
+        /// CLI-only: point the update check at another checkout (`--repo`).
+        public static var updateRepoPath: String?
     }
 
     private enum Key {
@@ -87,6 +89,15 @@ public final class SettingsStore {
         static let boldFix = "boldFix"
         static let accentFix = "accentFix"
         static let hasOnboarded = "hasOnboarded"
+        static let updateRepoPath = "updateRepoPath"
+        static let updateRemote = "updateRemote"
+        static let updateBranch = "updateBranch"
+        static let updateAutoCheck = "updateAutoCheck"
+        static let updateAutoApply = "updateAutoApply"
+        static let updateIntervalMinutes = "updateIntervalMinutes"
+        static let updateLastSummary = "updateLastSummary"
+        static let updateLastCheckedAt = "updateLastCheckedAt"
+        static let updateLastResult = "updateLastResult"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -261,5 +272,69 @@ public final class SettingsStore {
         items.removeAll { $0 == latex }
         items.insert(latex, at: 0)
         history = items
+    }
+
+    // MARK: - git-based updates (see Updater.swift)
+
+    /// Checkout that builds this app. Empty means "use the path the build
+    /// embedded in Info.plist" (LaTeXSnipRepoPath).
+    public var updateRepoPath: String {
+        get { Overrides.updateRepoPath ?? (defaults.string(forKey: Key.updateRepoPath) ?? "") }
+        set { defaults.set(newValue, forKey: Key.updateRepoPath) }
+    }
+
+    public var updateRemote: String {
+        get {
+            let stored = defaults.string(forKey: Key.updateRemote) ?? ""
+            return stored.isEmpty ? "origin" : stored
+        }
+        set { defaults.set(newValue, forKey: Key.updateRemote) }
+    }
+
+    /// Empty means "the branch the checkout is on".
+    public var updateBranch: String {
+        get { defaults.string(forKey: Key.updateBranch) ?? "" }
+        set { defaults.set(newValue, forKey: Key.updateBranch) }
+    }
+
+    /// Asking the remote whether there is something new is cheap and harmless
+    /// (git fetch only), so it is on by default.
+    public var updateAutoCheck: Bool {
+        get { defaults.object(forKey: Key.updateAutoCheck) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.updateAutoCheck) }
+    }
+
+    /// Applying means "quit, rebuild, replace /Applications, relaunch". That is
+    /// a big action, so it is opt-in and off by default.
+    public var updateAutoApply: Bool {
+        get { defaults.object(forKey: Key.updateAutoApply) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Key.updateAutoApply) }
+    }
+
+    /// 6 hours: a source-level tool does not change often enough to poll more.
+    public var updateIntervalMinutes: Int {
+        get {
+            let stored = defaults.object(forKey: Key.updateIntervalMinutes) as? Int ?? 0
+            return stored > 0 ? stored : 360
+        }
+        set { defaults.set(newValue, forKey: Key.updateIntervalMinutes) }
+    }
+
+    public var updateLastSummary: String {
+        get { defaults.string(forKey: Key.updateLastSummary) ?? "" }
+        set { defaults.set(newValue, forKey: Key.updateLastSummary) }
+    }
+
+    public var updateLastResult: String {
+        get { defaults.string(forKey: Key.updateLastResult) ?? "" }
+        set { defaults.set(newValue, forKey: Key.updateLastResult) }
+    }
+
+    public var updateLastCheckedAt: Date? {
+        get {
+            let stored = defaults.double(forKey: Key.updateLastCheckedAt)
+            return stored > 0 ? Date(timeIntervalSince1970: stored) : nil
+        }
+        set { defaults.set(newValue?.timeIntervalSince1970 ?? 0, forKey: Key.updateLastCheckedAt) }
     }
 }

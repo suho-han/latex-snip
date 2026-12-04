@@ -53,6 +53,9 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --demo-ui --demo-settings                UI 스모크 테스트
   LaTeXSnip --render <out.png> --latex "<latex>"     미리보기 렌더러
   LaTeXSnip --backends         이 빌드가 제공하는 엔진 목록
+  LaTeXSnip --update-check     git 원격에 새 커밋이 있는지 확인 (--json: 기계용 출력)
+  LaTeXSnip --update-apply     fast-forward + 재빌드 + /Applications 재설치 + 재실행
+  LaTeXSnip --repo <경로>      업데이트 소스 저장소를 이 실행에서만 지정
   LaTeXSnip --version
   LaTeXSnip --help
 """
@@ -86,6 +89,10 @@ if let backendName = value(for: "--backend", in: arguments) {
 
 if let prompt = value(for: "--prompt", in: arguments) {
     SettingsStore.Overrides.prompt = prompt
+}
+
+if let repo = value(for: "--repo", in: arguments) {
+    SettingsStore.Overrides.updateRepoPath = repo
 }
 
 if arguments.contains("--no-fix") {
@@ -502,6 +509,39 @@ if let path = value(for: "--simulate-snip", in: arguments) {
         printErr("파이프라인 실패: " + error.localizedDescription)
         exit(1)
     }
+}
+
+if arguments.contains("--update-check") || arguments.contains("--update-apply") {
+    guard let source = Updater.resolveSource(configuredPath: settings.updateRepoPath,
+                                             remote: settings.updateRemote,
+                                             branch: settings.updateBranch) else {
+        printErr("업데이트 소스를 찾지 못했습니다 — --repo <저장소 경로> 또는 설정의 저장소 경로를 지정하세요")
+        exit(2)
+    }
+    let updater = Updater()
+    let report = updater.check(source: source)
+    if arguments.contains("--json") {
+        printOut(report.json())
+    } else {
+        printOut("저장소: \(report.repoPath) (\(report.remote)/\(report.branch))")
+        printOut("설치 커밋: \(report.installedCommit.isEmpty ? "알 수 없음" : report.installedCommit) · 체크아웃: \(report.localCommit) · 원격: \(report.remoteCommit.isEmpty ? "?" : report.remoteCommit)")
+        printOut("뒤처진 커밋 \(report.behind)개 · 앞선 커밋 \(report.ahead)개 · 커밋 안 한 수정 \(report.dirtyFiles)개")
+        printOut(report.summary)
+        if let checked = report.checkedAt {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            printOut("확인 시각: " + formatter.string(from: checked))
+        }
+    }
+    if arguments.contains("--update-apply") {
+        guard report.canApply else {
+            printErr("적용할 수 없습니다: " + report.summary)
+            exit(3)
+        }
+        exit(updater.applyInForeground(source: source))
+    }
+    if case .failed = report.state { exit(1) }
+    exit(0)
 }
 
 // Default: run the menu bar app.

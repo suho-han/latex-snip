@@ -20,6 +20,9 @@ public final class SnipController {
 
     private init() {}
 
+    /// The update check refuses to replace the app while a capture is open.
+    public var isCapturing: Bool { busy }
+
     public func beginSnipping() {
         guard !busy else {
             HUD.shared.show("이미 진행 중입니다", spinning: false, near: nil, duration: 1.2)
