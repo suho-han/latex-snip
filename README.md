@@ -147,6 +147,9 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     LaTeXSnip --recognize f.png --tail-fix --nest-fix # 꼬리/위첨자 재읽기 (기본 켜짐)
     LaTeXSnip --recognize f.png --frac-fix            # 중첩 분수 재조립 (기본 켜짐)
     LaTeXSnip --warmup --deadline 15                 # 콜드/웜 측정, 모델 데드라인
+    LaTeXSnip --ink-stats f.png                      # 글리프별 획 두께 진단
+    LaTeXSnip --bold-debug f.png                     # 굵기 복구 판정 과정 출력
+    LaTeXSnip --no-bold-fix --recognize f.png        # 굵기 복구 끄기
     LaTeXSnip --backends                            # 이 빌드가 제공하는 엔진 목록
 
 `--recognize` 는 `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=`, `prose=` 를 stderr로 알려줍니다.
@@ -175,7 +178,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
       MiniLatex.swift         미니 LaTeX 파서 (frac/sqrt/script/matrix/기호)
       MiniLatexRenderer.swift 미니 LaTeX → CGImage 레이아웃/렌더
       SelfTest.swift          --selftest
-    Tests/LaTeXSnipTests/     103개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그)
+    Tests/LaTeXSnipTests/     110개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그)
     scripts/                  build-app.sh, install.sh, make-icon.sh, regress.sh, cask-verify.sh
     packaging/                cask 템플릿
 
@@ -264,6 +267,39 @@ TeX로 렌더한 수식 40개(근호·분수·연산자·악센트·스크립트
 
 측정: 중첩 분수 전용 10개 **8/10 → 10/10**, 40개 수식 38/40 → **39/40**(회귀 0).
 
+## 굵은 글씨 복구 — 획 두께로 판정 (기본 켜짐)
+
+모델은 `\mathbf` 을 **조용히 버립니다**. 굵은 글씨 10케이스 × 10회 측정에서 정답 64/100, 그중
+`\mathbf{A}\mathbf{x} = \lambda\mathbf{x}` 는 **0/10** — 눈에는 분명히 굵은데 결과에는 굵기가 전혀 없습니다.
+프롬프트로 굵기를 지시하면 일반 글자까지 굵어진다(측정: script 6/8→2/8)는 것을 이미 확인했으므로,
+**그림의 획 두께**에서 결정합니다.
+
+1. 8연결 성분으로 글리프를 나눕니다(구멍 있는 글자도 하나)
+2. 각 글리프 안에서 배경까지의 거리(chamfer)를 계산해 **획 두께 = 2 × 최대 거리**를 잽니다 — 2px 획과 4px 획이 2배 차이
+3. `thickFraction`(3px 이상 깊이 있는 잉크의 비율)이 **0.10 이상**인 글리프가 있을 때만 그 줄을 굵은 줄로 인정합니다(앵커). 일반 수식은 실측 0.00–0.04라 앵커가 없습니다 → 아무것도 바꾸지 않음
+4. 앵커와 획 두께가 80% 이상 비슷한 글리프를 함께 굵은 것으로 봅니다(굵기는 글자 하나가 아니라 덩어리로 옵니다)
+5. LaTeX 쪽 기호와 그림 글리프를 **1:1로 맞출 때만** 해당 글자를 `\mathbf{...}` 로 감쌉니다(개수가 다르면 손대지 않음). 이미 스타일이 붙은 기호(`\mathbb`, `\mathrm` …)와 그리스 문자는 건드리지 않습니다
+
+측정 (같은 조건, 각 10회):
+
+| 케이스 | 전 | 후 |
+|---|---|---|
+| `bold-matrix` `\mathbf{A}\mathbf{x}=\lambda\mathbf{x}` | 0/10 | **10/10** |
+| `bold-vector` `\mathbf{W}\mathbf{x}+\mathbf{b}` | 4/10 | **10/10** |
+| `text-upright` `\operatorname{softmax}(\mathbf{W}\mathbf{h})` | 9/10 | 9/10 |
+| `roman-diff` | 8/10 | 9/10 |
+| `bold-accent` | 3/10 | 2/10 |
+| `bold-sub` | 0/10 | 0/10 |
+| **합계** | **64/100** | **80/100** |
+
+오탐(굵지 않은 수식에 `\mathbf` 이 생김): **일반 수식 38케이스 × 2회 = 0건**. 회귀 게이트도 formula 40/40 유지.
+
+남은 한계:
+- `bold-sub`(`\mathbf{x}_i`)처럼 **x-높이 작은 글자만** 굵은 줄은 10pt/200dpi에서 획이 3px라 앵커(0.10)에 못 미칩니다 — 해상도 한계
+- `bold-accent` 는 굵기 자체는 복구되지만 모델이 `\dot{y}` 를 덧붙이는 별개 오류가 남습니다
+- 기호 개수와 글리프 개수가 다른 수식(괄호·연산자가 섞인 긴 줄)은 **의도적으로 손대지 않습니다** — 잘못 짚느니 놔둡니다
+- 측정 도구도 함께 고쳤습니다: `\mathbf{Wh}` 와 `\mathbf{W}\mathbf{h}` 를 같은 것으로 보도록 채점기를 정규화했습니다(이 수정만으로 기준선이 56 → 64로 바뀌었고, 이후 전/후 비교는 같은 채점기로 했습니다)
+
 ## 한 번의 캡처가 지나는 순서
 
 ```
@@ -273,11 +309,12 @@ ink 게이트(빈 크롭이면 모델 호출 안 함)
 → 중첩 분수 재조립(fracFix)
 → 위첨자 재읽기(nestFix)
 → 꼬리 재읽기(tailFix, 중첩 첨자가 있을 때만)
+→ 굵은 글씨 복구(boldFix, 획 두께)
 → 근호 범위 교정(radicalFix)
 → 안내 문구/프로즈 게이트 → 클립보드
 ```
 
-설정 창의 **인식** 항목에서 교차 확인 / 2배 확대 / 첨자 재읽기 / 중첩 분수 / 워밍업을 한 번에 켜고 끌 수 있습니다(누가 코드를 고치지 않아도 되도록). CLI 플래그는 그 실행에만 적용되고 저장값을 덮어쓰지 않습니다.
+설정 창의 **인식** 항목에서 교차 확인 / 2배 확대 / 첨자 재읽기 / 중첩 분수 / 굵은 글씨 복구 / 워밍업을 한 번에 켜고 끌 수 있습니다(누가 코드를 고치지 않아도 되도록). CLI 플래그는 그 실행에만 적용되고 저장값을 덮어쓰지 않습니다.
 
 ## 첫 실행 · 타임아웃 · cask 설치
 

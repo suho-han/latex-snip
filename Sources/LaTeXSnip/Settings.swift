@@ -57,6 +57,10 @@ public final class SettingsStore {
         public static var modelTimeout: Double?
         /// CLI-only: force warmup off (`--no-warmup`).
         public static var warmup: Bool?
+        /// CLI-only: print the second reading even when it agrees (`--show-alt`).
+        public static var showAlternative: Bool?
+        /// CLI-only: force the bold repair off (`--no-bold-fix`).
+        public static var bold: Bool?
     }
 
     private enum Key {
@@ -78,6 +82,7 @@ public final class SettingsStore {
         static let fracFix = "fracFix"
         static let modelTimeout = "modelTimeout"
         static let warmup = "warmup"
+        static let boldFix = "boldFix"
         static let hasOnboarded = "hasOnboarded"
     }
 
@@ -183,6 +188,13 @@ public final class SettingsStore {
     public var warmupModel: Bool {
         get { Overrides.warmup ?? (defaults.object(forKey: Key.warmup) as? Bool ?? true) }
         set { defaults.set(newValue, forKey: Key.warmup) }
+    }
+
+    /// Recover `\mathbf` the model dropped by measuring stroke thickness in the
+    /// picture (default on: measured 64 -> 78 of 100 reads on the bold corpus).
+    public var boldFix: Bool {
+        get { Overrides.bold ?? (defaults.object(forKey: Key.boldFix) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Key.boldFix) }
     }
 
     /// Set after the first-launch explanation has been shown once.

@@ -130,9 +130,60 @@ def canonical(latex: str) -> str:
     return text
 
 
+STYLE_COMMANDS = {"\\mathbf", "\\mathcal", "\\mathbb", "\\mathrm",
+                  "\\mathit", "\\boldsymbol", "\\mathsf", "\\mathtt"}
+
+
+def expand_style_groups(latex: str) -> str:
+    r"""`\mathbf{Wh}` and `\mathbf{W}\mathbf{h}` mean the same thing.
+
+    Without this the atom comparison calls a correct reading wrong: the model
+    writes the two bold letters as one group, the ground truth writes them as
+    two. Expanding multi-letter style groups to one group per letter keeps the
+    bold/plain distinction (which is the point of the bold cases) while removing
+    the innermost-brace noise that is not a recognition error.
+    """
+    for command in STYLE_COMMANDS:
+        pattern = re.compile(re.escape(command) + r"\{([A-Za-z]{2,4})\}")
+
+        def split(match: "re.Match[str]", command: str = command) -> str:
+            letters = match.group(1)
+            return "".join(command + "{" + ch + "}" for ch in letters)
+
+        latex = pattern.sub(split, latex)
+    return latex
+
+
+def strip_redundant_wrapper(latex: str) -> str:
+    r"""`{\frac{a}{b}}` is `\frac{a}{b}`: a brace that wraps the whole formula
+    and carries no style command of its own adds nothing."""
+    stripped = latex.strip()
+    while stripped.startswith("{") and stripped.endswith("}"):
+        inner = stripped[1:-1]
+        depth = 0
+        balanced = True
+        for index, ch in enumerate(inner):
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth < 0:
+                    balanced = False
+                    break
+            if depth == 0 and index < len(inner) - 1:
+                balanced = False
+                break
+        if not balanced or depth != 0:
+            break
+        if re.match(r"\s*\\[A-Za-z]+", inner) is None:
+            break
+        stripped = inner.strip()
+    return stripped
+
+
 def atoms(latex: str, keep_spacing: bool = False) -> list[str]:
     """Commands and single characters; braces, \\left/\\right and spacing dropped."""
-    latex = canonical(latex)
+    latex = strip_redundant_wrapper(expand_style_groups(canonical(latex)))
     out, i = [], 0
     while i < len(latex):
         ch = latex[i]
@@ -218,7 +269,36 @@ def diff_against(truth: list[str], got: list[str]) -> str:
             f"got {' '.join(got[lo:i + 3])!r} (truth {len(truth)} atoms, got {len(got)})")
 
 
+def invented_bold(repeat: int) -> int:
+    """Cases whose reading gained a \\mathbf the ground truth does not have.
+
+    The bold repair decides from stroke widths, so this is the check that it
+    never invents emphasis on an ordinary formula. Any hit is a defect.
+    """
+    bad = []
+    checked = 0
+    for name, category, latex in CASES:
+        if "\\mathbf" in latex or "\\boldsymbol" in latex:
+            continue            # truth is bold already, adding it is not a defect
+        png = render(name, latex, "paper", VARIANTS["paper"])
+        if not png:
+            continue
+        checked += 1
+        for _ in range(repeat):
+            got, _note = recognise(png)
+            if "\\mathbf" in got or "\\boldsymbol" in got:
+                bad.append((name, got))
+                break
+    print(f"invented bold: {len(bad)} of {checked} plain cases (x{repeat} runs each)")
+    for name, got in bad:
+        print(f"  {name}: {got}")
+    return len(bad)
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["--invented-bold"]:
+        repeat = int(sys.argv[2]) if len(sys.argv) > 2 else 2
+        raise SystemExit(1 if invented_bold(repeat) else 0)
     variants = sys.argv[sys.argv.index("--variants") + 1].split(",") if "--variants" in sys.argv else ["paper"]
     only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
 

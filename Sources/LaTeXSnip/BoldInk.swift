@@ -1,0 +1,284 @@
+import Foundation
+import CoreGraphics
+
+/// Measures how thick the ink is for each glyph in a crop.
+///
+/// The on-device model drops `\mathbf` often enough to matter: on the ten-case
+/// bold corpus it was missing in 36 of 100 reads, and the leading letter was
+/// lost in every single read. The stroke is in the picture, so the plan is to
+/// decide boldness from the ink and only then touch the LaTeX.
+public enum BoldInk {
+
+    public struct Glyph {
+        public let minX: Int, maxX: Int, minY: Int, maxY: Int
+        public let ink: Int
+        public var width: Int { maxX - minX + 1 }
+        public var height: Int { maxY - minY + 1 }
+        /// Ink divided by bounding box: a bold glyph fills more of its box.
+        public var density: Double { Double(ink) / Double(max(1, width * height)) }
+        /// Widest run of ink in any row: bold strokes are simply wider.
+        public let maxRun: Int
+        /// Median horizontal run length over the rows that contain ink.
+        public let medianRun: Double
+        /// Stroke width estimate: twice the mean distance from an ink pixel to
+        /// the nearest background pixel. Shape-independent, unlike run lengths
+        /// (a bold italic beta has short horizontal runs but a thick stroke).
+        public let stroke: Double
+        /// Twice the largest such distance: the widest part of the stroke.
+        public let strokeMax: Double
+        /// Share of the glyph's ink that sits at least 1.5 px from the
+        /// background, i.e. inside a stroke 3 px wide or more. A bold glyph is
+        /// thick over most of its body; a thin glyph has a few such pixels only
+        /// where a diagonal is antialiased, which is what separates the two
+        /// without depending on the glyph's shape.
+        public let thickFraction: Double
+        /// 75th percentile of the horizontal *and* vertical ink runs: a bold
+        /// glyph is thick in both directions, and the percentile survives a
+        /// curved italic stroke that has short horizontal runs.
+        public let runP75: Double
+    }
+
+    struct Ink {
+        let width: Int, height: Int
+        let dark: [Bool]
+
+        func at(_ x: Int, _ y: Int) -> Bool {
+            guard x >= 0, y >= 0, x < width, y < height else { return false }
+            return dark[y * width + x]
+        }
+    }
+
+    static func ink(from image: CGImage) -> Ink? {
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0 else { return nil }
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let dark = pixels.map { $0 < 128 }
+        return Ink(width: width, height: height, dark: dark)
+    }
+
+    /// Two-pass chamfer distance from every ink pixel to the nearest background
+    /// pixel: 2 for a pixel in the middle of a 4 px stroke, 1 for a pixel of a
+    /// 2 px stroke. That factor of two is the whole bold signal.
+    static func distances(labels: [Int], label: Int, ink: Ink,
+                          minX: Int, maxX: Int, minY: Int, maxY: Int) -> [Double] {
+        let w = maxX - minX + 3
+        let h = maxY - minY + 3
+        var d = [Double](repeating: 0, count: w * h)
+        let far = 1e9
+        func index(_ x: Int, _ y: Int) -> Int { (y - minY + 1) * w + (x - minX + 1) }
+        for y in 0..<h {
+            for x in 0..<w {
+                let px = x + minX - 1
+                let py = y + minY - 1
+                let inside = px >= 0 && py >= 0 && px < ink.width && py < ink.height
+                    && labels[py * ink.width + px] == label
+                d[y * w + x] = inside ? far : 0
+            }
+        }
+        let diagonal = 1.41421356
+        for y in 0..<h {
+            for x in 0..<w {
+                let here = y * w + x
+                guard d[here] > 0 else { continue }
+                var best = d[here]
+                if x > 0 { best = min(best, d[here - 1] + 1) }
+                if y > 0 { best = min(best, d[here - w] + 1) }
+                if x > 0 && y > 0 { best = min(best, d[here - w - 1] + diagonal) }
+                if x + 1 < w && y > 0 { best = min(best, d[here - w + 1] + diagonal) }
+                d[here] = best
+            }
+        }
+        for y in stride(from: h - 1, through: 0, by: -1) {
+            for x in stride(from: w - 1, through: 0, by: -1) {
+                let here = y * w + x
+                guard d[here] > 0 else { continue }
+                var best = d[here]
+                if x + 1 < w { best = min(best, d[here + 1] + 1) }
+                if y + 1 < h { best = min(best, d[here + w] + 1) }
+                if x + 1 < w && y + 1 < h { best = min(best, d[here + w + 1] + diagonal) }
+                if x > 0 && y + 1 < h { best = min(best, d[here + w - 1] + diagonal) }
+                d[here] = best
+            }
+        }
+        return d
+    }
+
+    /// 8-connected components: one component per glyph (a letter with a hole is
+    /// still one), which is what makes "one glyph, one LaTeX symbol" workable.
+    static func glyphs(in image: CGImage) -> [Glyph] {
+        guard let ink = ink(from: image) else { return [] }
+        let source = ink
+        var labels = [Int](repeating: -1, count: ink.width * ink.height)
+        var found: [Glyph] = []
+        var stack: [Int] = []
+
+        for start in 0..<(ink.width * ink.height) {
+            guard ink.dark[start], labels[start] < 0 else { continue }
+            let label = found.count
+            var minX = Int.max, maxX = -1, minY = Int.max, maxY = -1
+            var count = 0
+            labels[start] = label
+            stack.append(start)
+            while let index = stack.popLast() {
+                let x = index % ink.width
+                let y = index / ink.width
+                count += 1
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+                for dy in -1...1 {
+                    for dx in -1...1 where dx != 0 || dy != 0 {
+                        let nx = x + dx, ny = y + dy
+                        guard nx >= 0, ny >= 0, nx < ink.width, ny < ink.height else { continue }
+                        let neighbour = ny * ink.width + nx
+                        if ink.dark[neighbour], labels[neighbour] < 0 {
+                            labels[neighbour] = label
+                            stack.append(neighbour)
+                        }
+                    }
+                }
+            }
+            // the runs are measured inside the component's own box
+            var runs: [Int] = []
+            var widest = 0
+            for y in minY...maxY {
+                var run = 0
+                for x in minX...maxX where labels[y * ink.width + x] == label {
+                    run += 1
+                    widest = max(widest, run)
+                }
+                var current = 0
+                for x in minX...maxX {
+                    if labels[y * ink.width + x] == label {
+                        current += 1
+                    } else if current > 0 {
+                        runs.append(current)
+                        current = 0
+                    }
+                }
+                if current > 0 { runs.append(current) }
+                run = 0
+            }
+            let sorted = runs.sorted()
+            let median = sorted.isEmpty ? 0 : Double(sorted[sorted.count / 2])
+            var verticalRuns: [Int] = []
+            for x in minX...maxX {
+                var current = 0
+                for y in minY...maxY {
+                    if labels[y * ink.width + x] == label {
+                        current += 1
+                    } else if current > 0 {
+                        verticalRuns.append(current)
+                        current = 0
+                    }
+                }
+                if current > 0 { verticalRuns.append(current) }
+            }
+            let allRuns = (runs + verticalRuns).sorted()
+            let p75 = allRuns.isEmpty ? 0 : Double(allRuns[min(allRuns.count - 1, (allRuns.count * 3) / 4)])
+            let field = distances(labels: labels, label: label, ink: source,
+                                  minX: minX, maxX: maxX, minY: minY, maxY: maxY)
+            var sum = 0.0, peak = 0.0, pixels = 0, thick = 0
+            let stride = maxX - minX + 3
+            for y in minY...maxY {
+                for x in minX...maxX where labels[y * ink.width + x] == label {
+                    let value = field[(y - minY + 1) * stride + (x - minX + 1)]
+                    if value > 1e8 { continue }
+                    sum += value
+                    peak = max(peak, value)
+                    pixels += 1
+                    if value >= 1.5 { thick += 1 }
+                }
+            }
+            let stroke = pixels > 0 ? 2 * sum / Double(pixels) : 0
+            let thickFraction = pixels > 0 ? Double(thick) / Double(pixels) : 0
+            found.append(Glyph(minX: minX, maxX: maxX, minY: minY, maxY: maxY,
+                               ink: count, maxRun: widest, medianRun: median,
+                               stroke: stroke, strokeMax: 2 * peak,
+                               thickFraction: thickFraction, runP75: p75))
+        }
+        // left to right is the order the LaTeX is written in
+        return found.sorted { $0.minX < $1.minX }
+    }
+
+    /// Glyphs in the main size band: the formula's own letters and symbols,
+    /// without the scripts above and below and without the big operators.
+    public static func mainBand(_ glyphs: [Glyph]) -> [Glyph] {
+        let real = glyphs.filter { $0.height >= 6 }
+        guard !real.isEmpty else { return [] }
+        // The 75th percentile of the glyph heights is the line's main size: a
+        // formula has a few big operators (taller) and many scripts (shorter),
+        // and the median flips between cap height and x-height depending on how
+        // many letters the line happens to have.
+        let heights = real.map { $0.height }.sorted()
+        let main = Double(heights[min(heights.count - 1, (heights.count * 3) / 4)])
+        return glyphs.filter { g in
+            let h = Double(g.height)
+            return h >= main * 0.6 && h <= main * 1.45
+        }.sorted { $0.minX < $1.minX }
+    }
+
+    /// Main-band glyphs that can stand for one LaTeX symbol: letters and
+    /// commands, not the thin crosses and bars (`+`, `=`, brackets) whose ink
+    /// fills almost none of their box.
+    public static func letterBand(_ glyphs: [Glyph]) -> [Glyph] {
+        mainBand(glyphs).filter { $0.density >= 0.18 }
+    }
+
+    /// Which main-band glyphs are bold, decided from two measurements.
+    ///
+    /// `thickFraction` (share of ink sitting 3 px or more deep) finds the
+    /// *anchor*: a glyph with real bold coverage, which on a normal formula
+    /// simply does not exist (measured 0.00-0.04 on regular letters against
+    /// 0.17-0.26 on bold capitals). Without an anchor nothing is flagged, and
+    /// that is what keeps `\mathbf` off ordinary formulas.
+    ///
+    /// The anchor then pulls in the rest of the bold letters by stroke width
+    /// (`strokeMax` within 80% of the anchor), because bold applies to the whole
+    /// run of letters: a bold x-height letter is only 4 px wide against 4.8 on a
+    /// bold capital, and its thick fraction sits at the resolution limit.
+    public static func boldFlags(_ glyphs: [Glyph]) -> [(glyph: Glyph, bold: Bool)] {
+        let band = mainBand(glyphs)
+        guard band.count >= 2 else { return band.map { ($0, false) } }
+        let anchor = band.max { $0.thickFraction < $1.thickFraction }
+        guard let anchor, anchor.thickFraction >= 0.10 else {
+            return band.map { ($0, false) }
+        }
+        let level = anchor.strokeMax * 0.8
+        return band.map { ($0, $0.strokeMax >= level) }
+    }
+
+    /// A short report used by `--ink-stats`: what the segmentation sees and how
+    /// separable bold is, before any of it is wired into the pipeline.
+    public static func report(_ image: CGImage) -> String {
+        let all = glyphs(in: image)
+        guard !all.isEmpty else { return "glyphs: none" }
+        let heights = all.map { $0.height }.sorted()
+        let medianHeight = heights[heights.count / 2]
+        var lines = ["glyphs: \(all.count) medianHeight=\(medianHeight)"]
+        let band = all.filter { $0.height >= Int(Double(medianHeight) * 0.75) && $0.height <= Int(Double(medianHeight) * 1.25) }
+        let medianDensity = band.map { $0.density }.sorted()[max(0, band.count / 2)]
+        lines.append("band: \(band.count) medianDensity=\(String(format: "%.3f", medianDensity))")
+        for glyph in all {
+            let ratio = medianDensity > 0 ? glyph.density / medianDensity : 0
+            lines.append("  x=\(glyph.minX)-\(glyph.maxX) h=\(glyph.height) w=\(glyph.width) "
+                         + "density=\(String(format: "%.3f", glyph.density)) "
+                         + "ratio=\(String(format: "%.2f", ratio)) "
+                         + "run=\(String(format: "%.1f", glyph.medianRun)) "
+                         + "stroke=\(String(format: "%.2f", glyph.stroke)) "
+                         + "swMax=\(String(format: "%.1f", glyph.strokeMax)) "
+                         + "p75=\(String(format: "%.1f", glyph.runP75)) "
+                         + "thick=\(String(format: "%.2f", glyph.thickFraction)) "
+                         + "r=\(String(format: "%.2f", Double(glyph.runP75) / Double(max(1, medianHeight))))")
+        }
+        let flags = boldFlags(all)
+        let flagged = flags.filter { $0.bold }.map { "x=\($0.glyph.minX)" }
+        lines.append("bold candidates: \(flagged.isEmpty ? "none" : flagged.joined(separator: ", "))")
+        return lines.joined(separator: "\n")
+    }
+}

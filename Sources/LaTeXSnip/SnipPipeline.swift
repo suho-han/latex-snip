@@ -103,6 +103,13 @@ public enum SnipPipeline {
             latex = outcome.latex
             tailFlips = outcome.flips
         }
+        if SettingsStore.shared.boldFix {
+            let repaired = BoldWrap.wrap(latex: latex, around: image)
+            if repaired != latex {
+                Log.shared.write("bold: stroke measurement added a \\mathbf")
+                latex = repaired
+            }
+        }
         let crossCheck = try await secondOpinion(image: image, scale: scale,
                                                  first: latex, recognizer: recognizer)
         func finish(_ value: String, note: String?) -> Transcription {
@@ -265,7 +272,10 @@ public enum SnipPipeline {
         }
         if ReadAgreement.agrees(first, second) {
             Log.shared.write("verify: both reads agree")
-            return CrossCheck(note: nil, alternative: nil)
+            // The second reading is kept even when it agrees: the reads are not
+            // identical, and what one drops (a \mathbf wrapper) the other often
+            // keeps, which is the only cheap signal for the bold losses.
+            return CrossCheck(note: nil, alternative: second)
         }
         Log.shared.write("verify: reads differ first=\(first) second=\(second)")
         return CrossCheck(note: "두 번 읽었을 때 결과가 다릅니다 — 확인 후 사용하세요", alternative: second)

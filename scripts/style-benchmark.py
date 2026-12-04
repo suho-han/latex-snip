@@ -74,6 +74,8 @@ def recognise(png: str, extra: list[str]) -> tuple[str, str, str]:
 
 def main() -> None:
     scale = 1
+    repeat = 1
+    only = None
     extra: list[str] = []
     args = sys.argv[1:]
     i = 0
@@ -86,6 +88,10 @@ def main() -> None:
             extra += ["--prompt", open(args[i + 1]).read().strip()]; i += 2
         elif args[i] == "--no-verify":
             extra.append("--no-verify"); i += 1
+        elif args[i] == "--repeat":
+            repeat = int(args[i + 1]); i += 2
+        elif args[i] == "--group":
+            only = args[i + 1]; i += 2
         else:
             print("unknown argument", args[i]); return
     if scale > 1:
@@ -94,6 +100,8 @@ def main() -> None:
 
     rows = []
     for name, category, latex in CASES:
+        if only and category != only:
+            continue
         png = fb.render(name, latex, "paper", SPEC)
         if not png:
             continue
@@ -104,19 +112,33 @@ def main() -> None:
                             png, "-resample", str(72 * scale), target], capture_output=True)
             if not os.path.exists(target):
                 target = png
-        got, note, _ = recognise(target, extra)
-        truth_atoms = fb.atoms(latex)
-        got_atoms = fb.atoms(got)
-        rows.append(dict(name=name, category=category, truth=latex, got=got,
-                         ok=truth_atoms == got_atoms, note=note,
-                         diff=fb.diff_against(truth_atoms, got_atoms)))
-        mark = "OK " if rows[-1]["ok"] else "BAD"
-        print(f"{mark} {name:16s} {got[:58]:60s} {'' if rows[-1]['ok'] else rows[-1]['diff'][:40]}")
+        # the on-device model is not deterministic, so a single run cannot say
+        # whether a case works: style-mathbf came back with the bold W 4 times
+        # out of 10. --repeat reports the distribution instead.
+        readings = []
+        for _ in range(repeat):
+            got, note, _ = recognise(target, extra)
+            truth_atoms = fb.atoms(latex)
+            got_atoms = fb.atoms(got)
+            readings.append(dict(got=got, ok=truth_atoms == got_atoms,
+                                 diff=fb.diff_against(truth_atoms, got_atoms)))
+        hits = sum(r["ok"] for r in readings)
+        last = next((r for r in reversed(readings) if not r["ok"]), readings[-1])
+        rows.append(dict(name=name, category=category, truth=latex,
+                         got=readings[-1]["got"], ok=hits == repeat, hits=hits,
+                         runs=repeat, note=note, diff=last["diff"],
+                         readings=readings if repeat > 1 else []))
+        mark = "OK " if hits == repeat else ("BAD" if hits == 0 else "FLK")
+        print(f"{mark} {name:16s} {hits}/{repeat} {readings[-1]['got'][:52]:54s} "
+              f"{'' if hits == repeat else last['diff'][:36]}")
     for category in ("bold", "script"):
         group = [r for r in rows if r["category"] == category]
-        print(f"\n[{category}] {sum(r['ok'] for r in group)}/{len(group)}")
+        if not group:
+            continue
+        print(f"\n[{category}] {sum(r['hits'] for r in group)}/{sum(r['runs'] for r in group)} runs"
+              f"  ({sum(r['ok'] for r in group)}/{len(group)} cases always correct)")
     suffix = f"-x{scale}" if scale > 1 else ""
-    out = f"/tmp/stylebench{suffix}{'-prompt' if extra else ''}.json"
+    out = f"/tmp/stylebench{suffix}{'-prompt' if extra else ''}{'-r' + str(repeat) if repeat > 1 else ''}.json"
     json.dump(rows, open(out, "w"), ensure_ascii=False, indent=1)
     print("saved", out)
 

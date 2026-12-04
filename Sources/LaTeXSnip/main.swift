@@ -15,6 +15,10 @@ func runBlocking<T>(_ body: @escaping () async throws -> T) -> Result<T, Error> 
     return result ?? .failure(RecognizerError.failed("알 수 없는 오류"))
 }
 
+func debugString(_ latex: String, _ image: CGImage) -> String {
+    BoldWrap.debug(latex: latex, around: image)
+}
+
 func printOut(_ string: String) {
     FileHandle.standardOutput.write(Data(string.utf8))
     if !string.hasSuffix("\n") { printOut("\n") }
@@ -34,11 +38,14 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --backend <name>     applemodel | codex | openai (일회성 override, 기본은 온디바이스)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
+  LaTeXSnip --no-bold-fix      획 두께로 굵은 글씨 복구 끄기 (이 실행에만)
   LaTeXSnip --frac-fix --tail-fix --nest-fix   각 교정 켜기 (기본값은 모두 켜짐)
   LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (기본 2, 이 실행에만)
   LaTeXSnip --deadline <초>     모델 응답 데드라인 (기본 15초)
   LaTeXSnip --warmup           첫 호출(콜드)과 두 번째(웜) 시간 비교
   LaTeXSnip --no-warmup        이 실행에서 모델 미리 데우기 끄기
+  LaTeXSnip --show-alt         두 번째 읽기를 일치할 때도 출력 (진단용)
+  LaTeXSnip --ink-stats <png>  글리프별 잉크 두께 진단 (굵기 판정용)
   LaTeXSnip --simulate-snip <screen> --rect x,y,w,h   앱과 같은 파이프라인으로 캡처 흉내
   LaTeXSnip --compose-screen <formula.png> <out.png>  캡처 테스트용 화면 합성
   LaTeXSnip --demo-overlay <formula.png>             선택 오버레이 스모크 테스트
@@ -106,6 +113,40 @@ if arguments.contains("--frac-fix") {
 
 if let deadline = value(for: "--deadline", in: arguments), let seconds = Double(deadline) {
     SettingsStore.Overrides.modelTimeout = seconds
+}
+
+if let debugPath = value(for: "--bold-debug", in: arguments) {
+    guard let image = NSImage(contentsOfFile: debugPath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        printErr("이미지를 열 수 없습니다: \(debugPath)")
+        exit(2)
+    }
+    guard let png = try? ImageTools.png(image) else { exit(2) }
+    let recognizer = RecognizerFactory.make(settings: SettingsStore.shared)
+    let result = runBlocking { try await SnipPipeline.transcribe(png: png, image: image, recognizer: recognizer) }
+    if case .success(let transcription) = result {
+        printOut("first read: " + transcription.latex)
+        printOut(debugString(transcription.latex, image))
+    } else {
+        printErr("인식 실패")
+    }
+    exit(0)
+}
+
+if let statsPath = value(for: "--ink-stats", in: arguments) {
+    guard let image = NSImage(contentsOfFile: statsPath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        printErr("이미지를 열 수 없습니다: \(statsPath)")
+        exit(2)
+    }
+    printOut(BoldInk.report(image))
+    exit(0)
+}
+
+if arguments.contains("--show-alt") {
+    SettingsStore.Overrides.showAlternative = true
+}
+
+if arguments.contains("--no-bold-fix") {
+    SettingsStore.Overrides.bold = false
 }
 
 if arguments.contains("--no-warmup") {
@@ -263,6 +304,9 @@ if let path = value(for: "--recognize", in: arguments) {
             printErr("[latexsnip] alt=\(alternative)")
         } else {
             printErr("[latexsnip] verify=same")
+            if SettingsStore.Overrides.showAlternative == true, let alternative = transcription.alternative {
+                printErr("[latexsnip] alt=\(alternative)")
+            }
         }
         if transcription.tailFlipped > 0 {
             printErr("[latexsnip] tail=flipped\(transcription.tailFlipped)")
