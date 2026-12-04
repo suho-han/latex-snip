@@ -91,13 +91,11 @@ public final class SettingsStore {
         static let hasOnboarded = "hasOnboarded"
         static let updateRepoPath = "updateRepoPath"
         static let updateRemote = "updateRemote"
-        static let updateBranch = "updateBranch"
         static let updateAutoCheck = "updateAutoCheck"
         static let updateAutoApply = "updateAutoApply"
         static let updateIntervalMinutes = "updateIntervalMinutes"
         static let updateLastSummary = "updateLastSummary"
         static let updateLastCheckedAt = "updateLastCheckedAt"
-        static let updateLastResult = "updateLastResult"
     }
 
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
@@ -291,12 +289,6 @@ public final class SettingsStore {
         set { defaults.set(newValue, forKey: Key.updateRemote) }
     }
 
-    /// Empty means "the branch the checkout is on".
-    public var updateBranch: String {
-        get { defaults.string(forKey: Key.updateBranch) ?? "" }
-        set { defaults.set(newValue, forKey: Key.updateBranch) }
-    }
-
     /// Asking the remote whether there is something new is cheap and harmless
     /// (git fetch only), so it is on by default.
     public var updateAutoCheck: Bool {
@@ -323,11 +315,6 @@ public final class SettingsStore {
     public var updateLastSummary: String {
         get { defaults.string(forKey: Key.updateLastSummary) ?? "" }
         set { defaults.set(newValue, forKey: Key.updateLastSummary) }
-    }
-
-    public var updateLastResult: String {
-        get { defaults.string(forKey: Key.updateLastResult) ?? "" }
-        set { defaults.set(newValue, forKey: Key.updateLastResult) }
     }
 
     public var updateLastCheckedAt: Date? {

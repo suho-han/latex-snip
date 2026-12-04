@@ -357,7 +357,6 @@ final class SettingsViewController: NSViewController {
         settings.hotKeyModifiers = HotKeyNames.cmd | HotKeyNames.option | HotKeyNames.control
         settings.updateRepoPath = ""
         settings.updateRemote = "origin"
-        settings.updateBranch = ""
         settings.updateAutoCheck = true
         settings.updateAutoApply = false
         settings.updateIntervalMinutes = 360

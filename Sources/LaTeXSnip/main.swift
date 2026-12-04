@@ -514,7 +514,7 @@ if let path = value(for: "--simulate-snip", in: arguments) {
 if arguments.contains("--update-check") || arguments.contains("--update-apply") {
     guard let source = Updater.resolveSource(configuredPath: settings.updateRepoPath,
                                              remote: settings.updateRemote,
-                                             branch: settings.updateBranch) else {
+                                             branch: "") else {
         printErr("업데이트 소스를 찾지 못했습니다 — --repo <저장소 경로> 또는 설정의 저장소 경로를 지정하세요")
         exit(2)
     }
