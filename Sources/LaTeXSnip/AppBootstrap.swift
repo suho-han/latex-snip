@@ -155,6 +155,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             menu.addItem(checkItem)
         }
 
+        let updateLogItem = NSMenuItem(title: "업데이트 로그 열기", action: #selector(openUpdateLogAction), keyEquivalent: "")
+        updateLogItem.target = self
+        updateLogItem.toolTip = "fast-forward → 재빌드 → 설치 과정이 ~/Library/Logs/LaTeXSnip-update.log 에 남습니다"
+        menu.addItem(updateLogItem)
+
         let settingsItem = NSMenuItem(title: "설정…", action: #selector(openSettingsAction), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -316,6 +321,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         DispatchQueue.global(qos: .utility).async {
             UpdateScheduler.shared.checkNow(autoApply: true)
         }
+    }
+
+    @objc private func openUpdateLogAction() {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/LaTeXSnip-update.log")
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: Data())
+        }
+        NSWorkspace.shared.open(url)
     }
 
     private func showUpdateSourceMissing() {

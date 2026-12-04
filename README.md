@@ -85,7 +85,7 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 - **적용은 기본 꺼짐(opt-in).** 켜 두면 새 커밋이 있을 때 `scripts/update.sh` 가 `fetch → merge --ff-only → build-app.sh → install.sh` 를 실행하고 앱이 새 빌드로 다시 뜬다. 캡처가 진행 중이면 적용하지 않는다.
 - 로컬 커밋이 있거나 커밋하지 않은 수정이 있으면 **아무것도 덮어쓰지 않고 중단**한다(fast-forward 전용). 갈라진 이력은 사람이 판단한다.
 - 설치본은 `Info.plist` 에 자기를 빌드한 경로(`LaTeXSnipRepoPath`)와 커밋(`LaTeXSnipSourceCommit`)을 들고 있다. 저장소를 옮겼으면 설정 창의 "업데이트 소스"에 새 경로를 넣으면 되고, 다시 빌드할 필요는 없다.
-- 로그: `~/Library/Logs/LaTeXSnip.log`(확인 결과 한 줄), `~/Library/Logs/LaTeXSnip-update.log`(적용 과정 전체).
+- 로그: `~/Library/Logs/LaTeXSnip.log`(확인 결과 한 줄), `~/Library/Logs/LaTeXSnip-update.log`(적용 과정 전체). 메뉴 막대의 "업데이트 로그 열기"로 바로 열린다.
 - 메뉴 막대: 새 커밋이 있으면 "업데이트: N개 커밋 — …" 항목이 생기고, 누르면 확인 후 적용한다.
 - 원격을 GitHub 비공개 저장소로 바꾸려면 `git remote set-url origin git@github.com:<user>/latex-snip.git` 만 하면 된다(앱은 손대지 않는다).
 
