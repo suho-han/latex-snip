@@ -355,7 +355,7 @@ public final class Updater {
             .appendingPathComponent("Library/Logs/LaTeXSnip-update.log")
         fileManager.createFile(atPath: logURL.path, contents: nil)
         guard let handle = try? FileHandle(forWritingTo: logURL) else { return false }
-        try? handle.seekToEnd()
+        _ = try? handle.seekToEnd()
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
