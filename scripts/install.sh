@@ -24,7 +24,11 @@ if [ -z "$SOURCE" ]; then
   else
     ZIP_URL="https://github.com/suho-han/latex-snip/releases/latest/download/LaTeXSnip-0.1.0.zip"
     echo "==> downloading $ZIP_URL"
-    /usr/bin/curl -fL "$ZIP_URL" -o "$WORK/LaTeXSnip.zip"
+    if ! /usr/bin/curl -fL "$ZIP_URL" -o "$WORK/LaTeXSnip.zip"; then
+      echo "릴리스 zip 을 받을 수 없습니다: $ZIP_URL" >&2
+      echo "저장소를 클론한 뒤 ./scripts/build-app.sh 로 먼저 빌드하세요." >&2
+      exit 1
+    fi
     SOURCE="$WORK/LaTeXSnip.zip"
   fi
 fi

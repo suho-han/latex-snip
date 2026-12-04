@@ -5,3 +5,5 @@ dist/
 .build-probe/
 .build-noai/
 .build/regress/
+__pycache__/
+*.pyc

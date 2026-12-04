@@ -1,5 +1,7 @@
 # LaTeXSnip
 
+<https://github.com/suho-han/latex-snip>
+
 화면에 있는 수식을 **단축키 → 2번 클릭 → LaTeX 클립보드 복사**로 옮기는 macOS 메뉴 막대 앱입니다.
 Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다.
 
@@ -44,19 +46,22 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 
 ### D. 다른 Mac 에서 테스트 (git 클론)
 
-개발 중인 빌드를 두 번째 Mac 에서 그대로 돌려 보려면 저장소를 클론해 **그 기기에서 빌드**한다.
+저장소는 공개되어 있다: <https://github.com/suho-han/latex-snip>. 다른 Mac 에서는 클론해서 **그 기기에서 빌드**한다.
 
-    # 이 Mac(원본 체크아웃)에서: 체크아웃을 원격처럼 쓴다
-    git init --bare ~/git/latex-snip.git
-    cd ~/Projects/latex-snip
-    git remote add origin ~/git/latex-snip.git      # 이미 origin 이 있으면 건너뛴다
-    git push -u origin main
-
-    # 다른 Mac 에서 (tailscale 주소는 tailscale status 로 확인)
-    git clone ssh://<user>@<이 Mac 의 tailscale IP>/Users/<user>/git/latex-snip.git ~/Projects/latex-snip
+    git clone https://github.com/suho-han/latex-snip.git ~/Projects/latex-snip
     cd ~/Projects/latex-snip
     ./scripts/build-app.sh
     ./scripts/install.sh
+
+인터넷 없이 이 Mac 안에서만 돌리려면 로컬 bare 저장소를 원격으로 써도 된다.
+
+    # 원본 체크아웃이 있는 Mac 에서
+    git init --bare ~/git/latex-snip.git
+    git remote add mirror ~/git/latex-snip.git
+    git push -u mirror main
+
+    # 다른 Mac 에서 (tailscale 주소는 tailscale status 로 확인)
+    git clone ssh://<user>@<이 Mac 의 tailscale IP>/Users/<user>/git/latex-snip.git ~/Projects/latex-snip
 
 그 기기에 필요한 것: macOS 14+ 와 Swift 툴체인(`xcode-select --install` 또는 Xcode), 그리고 기본 엔진(Apple 온디바이스 모델)을 쓰려면 Apple Intelligence 가 켜진 기기. 실측: MacBook Air(macOS 27.2, Apple Development 인증서)와 Mac mini M4(macOS 27.2, CommandLineTools 만) 둘 다 같은 클론으로 빌드·설치되고 앱이 실행된다(빌드 29초).
 
@@ -87,7 +92,7 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 - 설치본은 `Info.plist` 에 자기를 빌드한 경로(`LaTeXSnipRepoPath`)와 커밋(`LaTeXSnipSourceCommit`)을 들고 있다. 저장소를 옮겼으면 설정 창의 "업데이트 소스"에 새 경로를 넣으면 되고, 다시 빌드할 필요는 없다.
 - 로그: `~/Library/Logs/LaTeXSnip.log`(확인 결과 한 줄), `~/Library/Logs/LaTeXSnip-update.log`(적용 과정 전체). 메뉴 막대의 "업데이트 로그 열기"로 바로 열린다.
 - 메뉴 막대: 새 커밋이 있으면 "업데이트: N개 커밋 — …" 항목이 생기고, 누르면 확인 후 적용한다.
-- 원격을 GitHub 비공개 저장소로 바꾸려면 `git remote set-url origin git@github.com:<user>/latex-snip.git` 만 하면 된다(앱은 손대지 않는다).
+- 기본 원격은 공개 저장소 `https://github.com/suho-han/latex-snip` 이다. 사설 미러나 다른 원격으로 바꾸려면 `git remote set-url origin <url>` 만 하면 된다(앱은 손대지 않는다).
 
 ### 자동 업데이트가 안 될 때
 
@@ -513,4 +518,4 @@ Homebrew는 받은 cask에 quarantine을 붙이고, 그 상태로는 미공증 �
 
 ## 라이선스
 
-MIT.
+MIT — [LICENSE](LICENSE).
