@@ -39,6 +39,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
   LaTeXSnip --no-bold-fix      획 두께로 굵은 글씨 복구 끄기 (이 실행에만)
+  LaTeXSnip --no-accent-fix    그림에 없는 악센트 제거 끄기 (이 실행에만)
   LaTeXSnip --frac-fix --tail-fix --nest-fix   각 교정 켜기 (기본값은 모두 켜짐)
   LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (기본 2, 이 실행에만)
   LaTeXSnip --deadline <초>     모델 응답 데드라인 (기본 15초)
@@ -143,6 +144,10 @@ if let statsPath = value(for: "--ink-stats", in: arguments) {
 
 if arguments.contains("--show-alt") {
     SettingsStore.Overrides.showAlternative = true
+}
+
+if arguments.contains("--no-accent-fix") {
+    SettingsStore.Overrides.accent = false
 }
 
 if arguments.contains("--no-bold-fix") {

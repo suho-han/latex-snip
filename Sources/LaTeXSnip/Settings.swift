@@ -61,6 +61,8 @@ public final class SettingsStore {
         public static var showAlternative: Bool?
         /// CLI-only: force the bold repair off (`--no-bold-fix`).
         public static var bold: Bool?
+        /// CLI-only: force the accent check off (`--no-accent-fix`).
+        public static var accent: Bool?
     }
 
     private enum Key {
@@ -83,6 +85,7 @@ public final class SettingsStore {
         static let modelTimeout = "modelTimeout"
         static let warmup = "warmup"
         static let boldFix = "boldFix"
+        static let accentFix = "accentFix"
         static let hasOnboarded = "hasOnboarded"
     }
 
@@ -195,6 +198,12 @@ public final class SettingsStore {
     public var boldFix: Bool {
         get { Overrides.bold ?? (defaults.object(forKey: Key.boldFix) as? Bool ?? true) }
         set { defaults.set(newValue, forKey: Key.boldFix) }
+    }
+
+    /// Drop accent commands the picture does not show (default on).
+    public var accentFix: Bool {
+        get { Overrides.accent ?? (defaults.object(forKey: Key.accentFix) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Key.accentFix) }
     }
 
     /// Set after the first-launch explanation has been shown once.

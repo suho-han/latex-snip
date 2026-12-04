@@ -43,6 +43,7 @@ final class SettingsViewController: NSViewController {
     private let nestedCheck = NSButton(checkboxWithTitle: "첨자·위첨자 재읽기 (d^{e^{f}}, T^{k^{l}} 같은 중첩 복구)", target: nil, action: nil)
     private let fracCheck = NSButton(checkboxWithTitle: "중첩 분수는 그림에서 다시 조립", target: nil, action: nil)
     private let boldCheck = NSButton(checkboxWithTitle: "획 두께로 굵은 글씨(\\mathbf) 복구", target: nil, action: nil)
+    private let accentCheck = NSButton(checkboxWithTitle: "그림에 없는 악센트(\\(\\dot 등) 제거", target: nil, action: nil)
     private let warmupCheck = NSButton(checkboxWithTitle: "시작할 때 모델 미리 데우기 (첫 캡처가 빨라집니다)", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
 
@@ -135,7 +136,7 @@ final class SettingsViewController: NSViewController {
         hint.maximumNumberOfLines = 3
         hint.preferredMaxLayoutWidth = 520
 
-        let advanced = NSStackView(views: [verifyCheck, scaleCheck, nestedCheck, fracCheck, boldCheck, warmupCheck])
+        let advanced = NSStackView(views: [verifyCheck, scaleCheck, nestedCheck, fracCheck, boldCheck, accentCheck, warmupCheck])
         advanced.orientation = .vertical
         advanced.alignment = .leading
         advanced.spacing = 6
@@ -179,6 +180,7 @@ final class SettingsViewController: NSViewController {
         nestedCheck.state = (settings.tailFix && settings.nestFix) ? .on : .off
         fracCheck.state = settings.fracFix ? .on : .off
         boldCheck.state = settings.boldFix ? .on : .off
+        accentCheck.state = settings.accentFix ? .on : .off
         warmupCheck.state = settings.warmupModel ? .on : .off
         updateStatus()
         updateFieldStates()
@@ -217,6 +219,7 @@ final class SettingsViewController: NSViewController {
         settings.nestFix = nestedCheck.state == .on
         settings.fracFix = fracCheck.state == .on
         settings.boldFix = boldCheck.state == .on
+        settings.accentFix = accentCheck.state == .on
         settings.warmupModel = warmupCheck.state == .on
         NotificationCenter.default.post(name: .latexSnipHotKeyChanged, object: nil)
         Log.shared.write("settings saved: backend=\(settings.backend.rawValue) hotkey=\(HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers))")

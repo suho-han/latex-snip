@@ -103,6 +103,13 @@ public enum SnipPipeline {
             latex = outcome.latex
             tailFlips = outcome.flips
         }
+        if SettingsStore.shared.accentFix {
+            let repaired = AccentInk.verify(latex: latex, around: image)
+            if repaired != latex {
+                Log.shared.write("accent: dropped a mark the picture does not show")
+                latex = repaired
+            }
+        }
         if SettingsStore.shared.boldFix {
             let repaired = BoldWrap.wrap(latex: latex, around: image)
             if repaired != latex {

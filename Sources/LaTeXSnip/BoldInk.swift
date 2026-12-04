@@ -230,27 +230,43 @@ public enum BoldInk {
         mainBand(glyphs).filter { $0.density >= 0.18 }
     }
 
-    /// Which main-band glyphs are bold, decided from two measurements.
+    /// Which main-band glyphs are bold, from two independent anchors.
     ///
-    /// `thickFraction` (share of ink sitting 3 px or more deep) finds the
-    /// *anchor*: a glyph with real bold coverage, which on a normal formula
-    /// simply does not exist (measured 0.00-0.04 on regular letters against
-    /// 0.17-0.26 on bold capitals). Without an anchor nothing is flagged, and
-    /// that is what keeps `\mathbf` off ordinary formulas.
+    /// **Large letters.** `thickFraction` (share of ink sitting 3 px or more
+    /// deep) finds an anchor: measured 0.00-0.04 on regular letters against
+    /// 0.17-0.26 on bold capitals.
     ///
-    /// The anchor then pulls in the rest of the bold letters by stroke width
-    /// (`strokeMax` within 80% of the anchor), because bold applies to the whole
-    /// run of letters: a bold x-height letter is only 4 px wide against 4.8 on a
-    /// bold capital, and its thick fraction sits at the resolution limit.
+    /// **x-height letters.** A bold twelve-pixel `x` has only a few pixels that
+    /// deep, so it never anchors on that measure; its stroke is however 4 px
+    /// against a 12 px height, i.e. a third of the letter, where a regular
+    /// letter sits at 0.15-0.21. That ratio, plus a real 3 px stroke and some
+    /// thick coverage, is the second anchor — without the coverage requirement
+    /// an antialiased spike on an ordinary letter can pass (measured on
+    /// `x \text{ where } x > 0`).
+    ///
+    /// Either anchor then pulls in the rest of the bold run by stroke width
+    /// (within 80% of the anchor's stroke), because bold arrives in runs rather
+    /// than single letters. No anchor means no change, and that is what keeps
+    /// `\mathbf` off ordinary formulas (0 of 50 corpus pictures).
     public static func boldFlags(_ glyphs: [Glyph]) -> [(glyph: Glyph, bold: Bool)] {
         let band = mainBand(glyphs)
         guard band.count >= 2 else { return band.map { ($0, false) } }
-        let anchor = band.max { $0.thickFraction < $1.thickFraction }
-        guard let anchor, anchor.thickFraction >= 0.10 else {
-            return band.map { ($0, false) }
+        var flagged = Set<Int>()
+
+        if let anchor = band.max(by: { $0.thickFraction < $1.thickFraction }),
+           anchor.thickFraction >= 0.10 {
+            let level = anchor.strokeMax * 0.8
+            for glyph in band where glyph.strokeMax >= level { flagged.insert(glyph.minX) }
         }
-        let level = anchor.strokeMax * 0.8
-        return band.map { ($0, $0.strokeMax >= level) }
+
+        let ratio: (Glyph) -> Double = { Double($0.strokeMax) / Double(max($0.height, 1)) }
+        if let small = band.max(by: { ratio($0) < ratio($1) }),
+           ratio(small) >= 0.28, small.strokeMax >= 3.5, small.thickFraction >= 0.03 {
+            let level = small.strokeMax * 0.8
+            for glyph in band where glyph.strokeMax >= level { flagged.insert(glyph.minX) }
+        }
+
+        return band.map { ($0, flagged.contains($0.minX)) }
     }
 
     /// A short report used by `--ink-stats`: what the segmentation sees and how
@@ -266,7 +282,8 @@ public enum BoldInk {
         lines.append("band: \(band.count) medianDensity=\(String(format: "%.3f", medianDensity))")
         for glyph in all {
             let ratio = medianDensity > 0 ? glyph.density / medianDensity : 0
-            lines.append("  x=\(glyph.minX)-\(glyph.maxX) h=\(glyph.height) w=\(glyph.width) "
+            _ = ratio
+            lines.append("  y=\(glyph.minY)-\(glyph.maxY) x=\(glyph.minX)-\(glyph.maxX) h=\(glyph.height) w=\(glyph.width) "
                          + "density=\(String(format: "%.3f", glyph.density)) "
                          + "ratio=\(String(format: "%.2f", ratio)) "
                          + "run=\(String(format: "%.1f", glyph.medianRun)) "
