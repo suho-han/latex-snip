@@ -24,7 +24,7 @@ Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다
     ./scripts/build-app.sh          # dist/LaTeXSnip.app + dist/LaTeXSnip-0.1.0.zip + cask
     ./scripts/install.sh            # /Applications 설치 + quarantine 제거 + 실행
 
-`build-app.sh` 는 ad-hoc 서명(`codesign -s -`)까지만 합니다. 공증은 하지 않습니다.
+`build-app.sh` 는 키체인의 Apple Development 인증서로 서명하고, 없으면 ad-hoc(`codesign -s -`)으로 떨어집니다. 공증은 하지 않습니다.
 
 ### B. zip 배포
 
@@ -41,6 +41,52 @@ Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다
     brew install --cask suho-han/tap/latexsnip
 
 Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 않습니다**. Gatekeeper는 quarantine이 붙은 앱만 검사하므로, 이 경로로 설치하면 서명이 없어도 그냥 실행됩니다.
+
+### D. 다른 Mac 에서 테스트 (git 클론)
+
+개발 중인 빌드를 두 번째 Mac 에서 그대로 돌려 보려면 저장소를 클론해 **그 기기에서 빌드**한다.
+
+    # 이 Mac 의 체크아웃을 원격처럼 쓴다
+    git init --bare ~/git/latex-snip.git
+    git remote add origin ~/git/latex-snip.git
+    git push -u origin main
+
+    # 다른 Mac 에서 (tailscale 주소는 tailscale status 로 확인)
+    git clone ssh://<user>@<이 Mac 의 tailscale IP>/Users/<user>/git/latex-snip.git ~/Projects/latex-snip
+    cd ~/Projects/latex-snip
+    ./scripts/build-app.sh
+    ./scripts/install.sh
+
+그 기기에 필요한 것: macOS 14+ 와 Swift 툴체인(`xcode-select --install` 또는 Xcode), 그리고 기본 엔진(Apple 온디바이스 모델)을 쓰려면 Apple Intelligence 가 켜진 기기. 실측: MacBook Air(macOS 27.2, Apple Development 인증서)와 Mac mini M4(macOS 27.2, CommandLineTools 만) 둘 다 같은 클론으로 빌드·설치되고 앱이 실행된다(빌드 29초).
+
+서명 인증서가 없는 기기에서는 ad-hoc 서명이 되고, 그 경우 **다시 빌드할 때마다 화면 기록 권한을 새로 켜야 한다**(위 "화면 기록 권한" 절). 인증서를 그 기기에도 넣으면 이 문제는 사라진다.
+
+## git 자체 업데이트 (주기 확인 + 자동 업데이트)
+
+앱은 자기를 빌드한 체크아웃의 git 원격을 스스로 확인하고, 원하면 그 자리에서 새 빌드로 갈아입는다.
+
+    LaTeXSnip --update-check            # 지금 확인 (사람용)
+    LaTeXSnip --update-check --json     # 기계용: state/behind/remoteCommit/installedCommit …
+    LaTeXSnip --update-apply            # fast-forward → 재빌드 → /Applications 교체 → 재실행
+
+`--update-check` 는 네 가지로만 답한다.
+
+| state | 뜻 | 자동 적용 |
+|---|---|---|
+| `up-to-date` | 원격과 같고 설치본도 그 커밋 | – |
+| `available` | 뒤처짐(또는 설치본이 이전 빌드) + 체크아웃 깨끗함 | 한다 |
+| `blocked` | 뒤처졌지만 로컬 커밋·커밋 안 한 수정이 있음 | 하지 않는다 |
+| `failed` | 원격 없음 · 네트워크 · 인증 실패 | 하지 않는다 |
+
+동작 규칙:
+
+- **확인은 기본 켜짐, 6시간 간격**(앱을 켜고 20초 뒤 첫 확인). `git fetch` 만 하므로 원격에 아무것도 쓰지 않는다. 설정 창의 "확인 주기"에서 1분/15분/1시간/6시간/1일 중 고른다.
+- **적용은 기본 꺼짐(opt-in).** 켜 두면 새 커밋이 있을 때 `scripts/update.sh` 가 `fetch → merge --ff-only → build-app.sh → install.sh` 를 실행하고 앱이 새 빌드로 다시 뜬다. 캡처가 진행 중이면 적용하지 않는다.
+- 로컬 커밋이 있거나 커밋하지 않은 수정이 있으면 **아무것도 덮어쓰지 않고 중단**한다(fast-forward 전용). 갈라진 이력은 사람이 판단한다.
+- 설치본은 `Info.plist` 에 자기를 빌드한 경로(`LaTeXSnipRepoPath`)와 커밋(`LaTeXSnipSourceCommit`)을 들고 있다. 저장소를 옮겼으면 설정 창의 "업데이트 소스"에 새 경로를 넣으면 되고, 다시 빌드할 필요는 없다.
+- 로그: `~/Library/Logs/LaTeXSnip.log`(확인 결과 한 줄), `~/Library/Logs/LaTeXSnip-update.log`(적용 과정 전체).
+- 메뉴 막대: 새 커밋이 있으면 "업데이트: N개 커밋 — …" 항목이 생기고, 누르면 확인 후 적용한다.
+- 원격을 GitHub 비공개 저장소로 바꾸려면 `git remote set-url origin git@github.com:<user>/latex-snip.git` 만 하면 된다(앱은 손대지 않는다).
 
 ## 서명 없이 동작하는 이유 (중요)
 
@@ -152,6 +198,9 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     LaTeXSnip --no-bold-fix --recognize f.png        # 굵기 복구 끄기
     LaTeXSnip --no-accent-fix --recognize f.png      # 악센트 확인 끄기
     LaTeXSnip --backends                            # 이 빌드가 제공하는 엔진 목록
+    LaTeXSnip --update-check [--json]               # git 원격에 새 커밋이 있는지
+    LaTeXSnip --update-apply                        # fast-forward + 재빌드 + 재설치 + 재실행
+    LaTeXSnip --repo <경로>                         # 업데이트 소스를 이 실행에서만 지정
 
 `--recognize` 는 `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=`, `prose=` 를 stderr로 알려줍니다.
 
@@ -170,6 +219,8 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
       Recognizer.swift        applemodel / openai / codex 백엔드
       LatexSanitizer.swift    모델 출력 정리 + 유니코드 폴백 (순수 함수)
       Settings.swift          UserDefaults 설정
+      Updater.swift           git 원격 비교 + 업데이트 적용/판정 (Updater, UpdateMath)
+      UpdateScheduler.swift   주기 확인 타이머 + 자동 업데이트 정책
       HotKey.swift            Carbon 전역 단축키
       HUD.swift               상태 버블
       SettingsWindow.swift    설정 창 + 단축키 레코더
@@ -179,8 +230,8 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
       MiniLatex.swift         미니 LaTeX 파서 (frac/sqrt/script/matrix/기호)
       MiniLatexRenderer.swift 미니 LaTeX → CGImage 레이아웃/렌더
       SelfTest.swift          --selftest
-    Tests/LaTeXSnipTests/     115개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그)
-    scripts/                  build-app.sh, install.sh, make-icon.sh, regress.sh, cask-verify.sh
+    Tests/LaTeXSnipTests/     122개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그/업데이트)
+    scripts/                  build-app.sh, install.sh, update.sh, make-icon.sh, regress.sh, cask-verify.sh
     packaging/                cask 템플릿
 
 ## 개발
