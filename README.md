@@ -262,6 +262,8 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     /usr/bin/xcrun swift test
     ./scripts/build-app.sh
     ./scripts/install.sh
+    ./scripts/update.sh             # 원격 최신으로 fast-forward + 재빌드 + 재설치 (자동 업데이트가 하는 일)
+    LaTeXSnip --update-check        # 설치본/체크아웃/원격 커밋 비교
 
 ## 빈 영역은 모델에 보내지 않는다
 
