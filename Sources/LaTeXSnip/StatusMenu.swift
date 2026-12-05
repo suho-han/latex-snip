@@ -232,6 +232,9 @@ final class StatusMenuHeaderView: NSView {
 final class StatusMenuContent: NSView {
 
     var onCapture: (() -> Void)?
+    /// Pointer moved onto a row: opening a submenu is the only side effect a
+    /// hover may have. Running the row's action is reserved for a click.
+    var onHover: ((StatusMenuRow, NSView) -> Void)?
     var onChoose: ((StatusMenuRow, NSView) -> Void)?
     private(set) var interactiveRows: [StatusMenuRowView] = []
 
@@ -281,7 +284,7 @@ final class StatusMenuContent: NSView {
                 view.onChoose = { [weak self] chosen, anchor in self?.onChoose?(chosen, anchor) }
                 view.onHover = { [weak self, weak view] in
                     guard let self, let view else { return }
-                    self.onChoose?(view.row, view)
+                    self.onHover?(view.row, view)
                 }
                 root.addArrangedSubview(view)
                 view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
@@ -392,6 +395,14 @@ final class StatusMenuPanelController: NSObject, NSWindowDelegate {
             self?.dismiss()
             onCapture()
         }
+        content.onHover = { [weak self] row, anchor in
+            guard let self else { return }
+            if let children = row.submenu {
+                self.showSubmenu(children, anchor: anchor)
+            } else {
+                self.hideSubmenu()
+            }
+        }
         content.onChoose = { [weak self] row, anchor in
             guard let self else { return }
             if let children = row.submenu {
@@ -440,6 +451,12 @@ final class StatusMenuPanelController: NSObject, NSWindowDelegate {
                                                selector: #selector(appResignedActive),
                                                name: NSApplication.didResignActiveNotification,
                                                object: nil)
+    }
+
+    private func hideSubmenu() {
+        openSubmenuFor = nil
+        submenu?.orderOut(nil)
+        submenu = nil
     }
 
     private func showSubmenu(_ rows: [StatusMenuRow], anchor: NSView) {
