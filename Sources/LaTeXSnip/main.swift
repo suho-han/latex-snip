@@ -32,7 +32,7 @@ let usage = """
 LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니다.
 
 사용법:
-  LaTeXSnip                      메뉴 막대 앱으로 실행 (단축키 ⌃⌥⌘L)
+  LaTeXSnip                      메뉴 막대 앱으로 실행 (단축키 ⌘⇧X, 설정에서 변경 가능)
   LaTeXSnip --recognize <png>    이미지 파일을 LaTeX로 변환해 표준출력 (--copy 로 클립보드 복사)
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
   LaTeXSnip --backend <name>     applemodel | codex | openai (일회성 override, 기본은 온디바이스)
