@@ -144,7 +144,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 - **수식 캡처** — 단축키와 같은 동작
 - **최근 변환** — 지난 결과 다시 복사
-- **설정…** — 인식 엔진 / codex 경로 / 모델 / API 키 / **단축키 다시 지정** / 프롬프트 / **인식 스위치**(교차 확인, 2배 확대, 첨자 재읽기, 중첩 분수 재조립, 워밍업)
+- **설정…** — 인식 엔진 / codex 경로 / 모델 / API 키 / **단축키 다시 지정** / 프롬프트 / **인식 스위치**(교차 확인, 2배 확대, 첨자 재읽기, 중첩 분수 재조립, 굵은 글씨 복구, 악센트 확인, 워밍업)
 
 인식 프롬프트 기본값은 그대로 두는 것을 권장합니다. 온디바이스 모델은 프롬프트를 바꿔도 출력이 통계적으로 달라지지 않았고(4가지 변형 × 수식 4종 반복 측정), 실패처럼 보이는 대부분의 경우는 모델 출력이 아니라 미리보기 렌더러의 미지원 명령이었습니다.
 - **화면 기록 권한 요청…**, **로그 열기**
@@ -252,7 +252,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
       MiniLatex.swift         미니 LaTeX 파서 (frac/sqrt/script/matrix/기호)
       MiniLatexRenderer.swift 미니 LaTeX → CGImage 레이아웃/렌더
       SelfTest.swift          --selftest
-    Tests/LaTeXSnipTests/     124개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그/업데이트)
+    Tests/LaTeXSnipTests/     127개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그/업데이트)
     scripts/                  build-app.sh, install.sh, update.sh, make-icon.sh, regress.sh, cask-verify.sh
     packaging/                cask 템플릿
 
