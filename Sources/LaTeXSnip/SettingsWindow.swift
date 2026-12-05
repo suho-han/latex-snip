@@ -56,6 +56,11 @@ final class SettingsWindowController: NSWindowController {
         contentController = controller
     }
 
+    /// Demo harness hook (--demo-settings --advanced).
+    func showAdvancedSection() {
+        contentController?.setAdvancedVisible(true)
+    }
+
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         window?.center()
@@ -106,10 +111,10 @@ final class SettingsViewController: NSViewController {
     private let statusLabel = NSTextField(labelWithString: "")
     private let updateRepoField = NSTextField()
     private let updateRemoteField = NSTextField()
-    private let updateCheckCheck = BrandSwitch(title: "주기적으로 원격에 새 커밋 확인",
-                                               subtitle: "git fetch 만 하고 바로 반영하지는 않습니다")
-    private let updateApplyCheck = BrandSwitch(title: "자동 업데이트",
-                                               subtitle: "새 커밋이 있으면 다시 빌드해 앱을 재실행합니다")
+    private let updateCheckCheck = BrandSwitch(title: "새 버전이 있는지 주기적으로 확인",
+                                               subtitle: "새 버전이 있으면 메뉴에서 알려드립니다")
+    private let updateApplyCheck = BrandSwitch(title: "새 버전 자동 적용",
+                                               subtitle: "소스를 내려받아 다시 빌드하고 앱을 재실행합니다")
     private let updateIntervalPopup = BrandPopUp(frame: .zero, pullsDown: false)
     private let updateStatusLabel = NSTextField(labelWithString: "")
     private let permissionPill = BrandPill()
@@ -119,8 +124,13 @@ final class SettingsViewController: NSViewController {
     private let updateIntervals = [1, 15, 60, 360, 1440]
     private let updateIntervalTitles = ["1분", "15분", "1시간", "6시간", "1일"]
 
-    private var codexRow: NSView?
-    private var openAIRows: [NSView] = []
+    private var apiKeyRow: NSView?
+    private var advancedTitleView: NSView?
+    private var advancedBodyView: NSView?
+    private var advancedToggle: BrandButton?
+    private var permissionButton: BrandButton?
+    private var scrollView: NSScrollView?
+    private var advancedVisible = false
 
     override func loadView() {
         let panel = BrandPanelBackground(frame: NSRect(x: 0, y: 0,
@@ -240,6 +250,22 @@ final class SettingsViewController: NSViewController {
         return box
     }
 
+    /// Wraps a horizontal stack so a card's full-width row rule stretches the
+    /// container instead of the buttons inside it.
+    private func rowContainer(_ inner: NSView) -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(inner)
+        NSLayoutConstraint.activate([
+            inner.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            inner.topAnchor.constraint(equalTo: container.topAnchor),
+            inner.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            inner.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
+        ])
+        return container
+    }
+
     private func divider() -> NSView {
         let container = NSView()
         container.translatesAutoresizingMaskIntoConstraints = false
@@ -269,7 +295,6 @@ final class SettingsViewController: NSViewController {
         let modelBox = fieldBox(modelField, placeholder: "gpt-4.1-mini")
         let baseURLBox = fieldBox(baseURLField, placeholder: "https://api.openai.com/v1")
         let apiKeyBox = fieldBox(apiKeyField, placeholder: "sk-…")
-        apiKeyBox.heightAnchor.constraint(equalToConstant: Brand.Metric.controlHeight).isActive = true
 
         promptArea.translatesAutoresizingMaskIntoConstraints = false
 
@@ -283,25 +308,21 @@ final class SettingsViewController: NSViewController {
         engineHint.maximumNumberOfLines = 3
         engineHint.preferredMaxLayoutWidth = 560
 
-        // 인식 엔진
-        codexRow = fieldRow("codex 경로", codexBox)
-        let modelRow = fieldRow("모델", modelBox)
-        let baseURLRow = fieldRow("Base URL", baseURLBox)
-        let apiKeyRow = fieldRow("API 키", apiKeyBox)
-        openAIRows = [modelRow, baseURLRow, apiKeyRow]
-
-        let engineRows = [horizontalRow(label: "엔진", control: engineSegment),
-                          codexRow!,
-                          modelRow,
-                          baseURLRow,
-                          apiKeyRow,
-                          horizontalRow(label: "프롬프트", control: promptArea),
-                          engineHint]
+        // 사용자 화면: 엔진만 고르고, OpenAI 를 고를 때만 키를 묻는다.
+        let apiKeyRowView = fieldRow("API 키", apiKeyBox)
+        apiKeyRow = apiKeyRowView
+        let engineRows: [NSView] = [
+            horizontalRow(label: "엔진", control: engineSegment),
+            apiKeyRowView,
+            engineHint,
+        ]
 
         // 단축키
         let recorderHint = BrandHintLabel("칸을 클릭한 뒤 원하는 조합을 누르세요. 화면 어디서든 이 키로 캡처가 시작됩니다.")
-        let hotKeyRow = horizontalRow(label: "수식 캡처", control: recorder, stretch: false)
-        let hotKeyRows = [hotKeyRow, recorderHint]
+        let hotKeyRows: [NSView] = [
+            horizontalRow(label: "수식 캡처", control: recorder, stretch: false),
+            recorderHint,
+        ]
 
         // 인식 동작
         var switchRows: [NSView] = []
@@ -312,18 +333,10 @@ final class SettingsViewController: NSViewController {
             switchRows.append(toggle)
         }
 
-        // 업데이트
-        updateRepoField.translatesAutoresizingMaskIntoConstraints = false
-        updateRemoteField.translatesAutoresizingMaskIntoConstraints = false
-        let repoBox = fieldBox(updateRepoField, placeholder: "~/Projects/latex-snip (비우면 빌드할 때 넣은 경로)")
-        let remoteBox = fieldBox(updateRemoteField, placeholder: "origin")
-        remoteBox.widthAnchor.constraint(equalToConstant: 160).isActive = true
-        updateRemoteField.widthAnchor.constraint(equalToConstant: 138).isActive = true
-
+        // 업데이트: 사용자에게 필요한 것만 (주기 확인, 간격, 지금 확인).
         updateIntervalPopup.removeAllItems()
         updateIntervalPopup.addItems(withTitles: updateIntervalTitles)
         updateIntervalPopup.translatesAutoresizingMaskIntoConstraints = false
-
         updateCheckCheck.target = self
         updateCheckCheck.action = #selector(updateChecksToggled)
         updateApplyCheck.target = self
@@ -338,27 +351,59 @@ final class SettingsViewController: NSViewController {
         let checkNowButton = BrandButton(title: "지금 확인", weight: .secondary, target: self, action: #selector(checkUpdateNow))
         let updateButtonRow = NSStackView(views: [checkNowButton])
         updateButtonRow.orientation = .horizontal
-        updateButtonRow.alignment = .leading
+        updateButtonRow.alignment = .centerY
 
         let updateRows: [NSView] = [
-            fieldRow("저장소 경로", repoBox),
-            fieldRow("원격", remoteBox, stretch: false),
-            horizontalRow(label: "확인 주기", control: updateIntervalPopup, stretch: false),
-            divider(),
             updateCheckCheck,
-            divider(),
-            updateApplyCheck,
+            horizontalRow(label: "확인 주기", control: updateIntervalPopup, stretch: false),
             updateStatusLabel,
-            updateButtonRow,
+            rowContainer(updateButtonRow),
         ]
 
-        // Footer
-        let resetButton = BrandButton(title: "기본값으로", weight: .ghost, target: self, action: #selector(resetDefaults))
-        let logButton = BrandButton(title: "로그 열기", weight: .ghost, target: self, action: #selector(openLog))
-        let permissionButton = BrandButton(title: "화면 기록 권한", weight: .secondary, target: self, action: #selector(requestPermission))
-        let saveButton = BrandButton(title: "저장", weight: .primary, target: self, action: #selector(save))
+        // 고급(개발자): 기본 화면에는 나오지 않고 아래 "고급" 버튼으로 연다.
+        updateRepoField.translatesAutoresizingMaskIntoConstraints = false
+        updateRemoteField.translatesAutoresizingMaskIntoConstraints = false
+        let repoBox = fieldBox(updateRepoField, placeholder: "~/Projects/latex-snip (비우면 빌드할 때 넣은 경로)")
+        let remoteBox = fieldBox(updateRemoteField, placeholder: "origin")
+        remoteBox.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        updateRemoteField.widthAnchor.constraint(equalToConstant: 138).isActive = true
 
-        let footerButtons = NSStackView(views: [resetButton, logButton, permissionButton, saveButton])
+        let logButton = BrandButton(title: "로그 열기", weight: .ghost, target: self, action: #selector(openLog))
+        let updateLogButton = BrandButton(title: "업데이트 로그", weight: .ghost, target: self, action: #selector(openUpdateLog))
+        let resetPermissionButton = BrandButton(title: "권한 초기화", weight: .ghost, target: self, action: #selector(resetPermission))
+        let tools = NSStackView(views: [logButton, updateLogButton, resetPermissionButton])
+        tools.orientation = .horizontal
+        tools.spacing = 8
+        tools.alignment = .centerY
+
+        let advancedRows: [NSView] = [
+            horizontalRow(label: "프롬프트", control: promptArea),
+            fieldRow("codex 경로", codexBox),
+            fieldRow("모델", modelBox),
+            fieldRow("Base URL", baseURLBox),
+            divider(),
+            fieldRow("저장소 경로", repoBox),
+            fieldRow("원격", remoteBox, stretch: false),
+            divider(),
+            updateApplyCheck,
+            divider(),
+            rowContainer(tools),
+        ]
+        let advancedBody = card(advancedRows)
+        let advancedTitle = sectionHeader("고급 (개발자)")
+        advancedBodyView = advancedBody
+        advancedTitleView = advancedTitle
+
+        // Footer: 사용자용 버튼만.
+        let resetButton = BrandButton(title: "기본값으로", weight: .ghost, target: self, action: #selector(resetDefaults))
+        let saveButton = BrandButton(title: "저장", weight: .primary, target: self, action: #selector(save))
+        let advancedButton = BrandButton(title: "고급", weight: .ghost, target: self, action: #selector(toggleAdvanced))
+        advancedToggle = advancedButton
+        let permissionActionButton = BrandButton(title: "시스템 설정 열기", weight: .secondary,
+                                                 target: self, action: #selector(openPrivacySettings))
+        permissionButton = permissionActionButton
+
+        let footerButtons = NSStackView(views: [advancedButton, resetButton, permissionActionButton, saveButton])
         footerButtons.orientation = .horizontal
         footerButtons.spacing = 8
         footerButtons.translatesAutoresizingMaskIntoConstraints = false
@@ -367,7 +412,6 @@ final class SettingsViewController: NSViewController {
         footerStatus.font = Brand.Font.caption(11)
         footerStatus.textColor = Brand.textFaint
         footerStatus.translatesAutoresizingMaskIntoConstraints = false
-
         statusLabel.isHidden = true
 
         // Assemble.
@@ -393,6 +437,14 @@ final class SettingsViewController: NSViewController {
             stack.setCustomSpacing(8, after: header)
         }
 
+        stack.addArrangedSubview(advancedTitle)
+        advancedTitle.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        stack.setCustomSpacing(8, after: advancedTitle)
+        stack.addArrangedSubview(advancedBody)
+        advancedBody.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        advancedTitle.isHidden = true
+        advancedBody.isHidden = true
+
         let content = FlippedContainer()
         content.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
@@ -414,6 +466,7 @@ final class SettingsViewController: NSViewController {
         scroll.drawsBackground = false
         scroll.documentView = content
         scroll.contentView.postsBoundsChangedNotifications = true
+        self.scrollView = scroll
 
         let header = buildHeader()
         let footer = buildFooter(buttons: footerButtons)
@@ -553,21 +606,19 @@ final class SettingsViewController: NSViewController {
         permissionPill.invalidateIntrinsicContentSize()
         footerStatus.stringValue = trusted ? "" : "권한을 켠 뒤 앱을 다시 실행하세요"
         footerStatus.textColor = Brand.danger
+        permissionButton?.isHidden = trusted
         statusLabel.stringValue = "화면 기록 권한: " + (trusted ? "허용됨" : "없음 — 권한을 켠 뒤 앱을 재실행하세요")
     }
 
     private func updateUpdateStatus() {
-        var text = settings.updateLastSummary.isEmpty ? "아직 확인한 적이 없습니다" : settings.updateLastSummary
-        if let checked = settings.updateLastCheckedAt {
+        var text = settings.updateLastUserSummary
+        if text.isEmpty {
+            // Only a check run by an older build leaves an empty user summary.
+            text = "아직 확인하지 않았습니다"
+        } else if let checked = settings.updateLastCheckedAt {
             let formatter = DateFormatter()
             formatter.dateFormat = "MM-dd HH:mm"
             text += " · " + formatter.string(from: checked) + " 확인"
-        }
-        if let source = UpdateScheduler.shared.source {
-            let branch = source.branch.isEmpty ? "현재 브랜치" : source.branch
-            text += "\n" + source.repoPath + " → " + source.remote + "/" + branch
-        } else {
-            text += "\n소스를 찾지 못했습니다 — 저장소 경로를 지정하거나 저장소 안에서 다시 빌드하세요"
         }
         updateStatusLabel.stringValue = text
     }
@@ -612,8 +663,7 @@ final class SettingsViewController: NSViewController {
     /// Only the fields the chosen engine actually uses stay on screen.
     private func updateFieldStates() {
         let backend = selectedBackend()
-        codexRow?.isHidden = backend != .codex
-        for row in openAIRows { row.isHidden = backend != .openai }
+        apiKeyRow?.isHidden = backend != .openai
         codexPathField.isEnabled = backend == .codex
         modelField.isEnabled = backend == .openai
         baseURLField.isEnabled = backend == .openai
@@ -667,6 +717,53 @@ final class SettingsViewController: NSViewController {
 
     @objc private func openLog() {
         NSWorkspace.shared.open(Log.shared.fileURL)
+    }
+
+    @objc private func openUpdateLog() {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/LaTeXSnip-update.log")
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: Data())
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func resetPermission() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "dev.suhohan.LaTeXSnip"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "ScreenCapture", bundleID]
+        try? process.run()
+        process.waitUntilExit()
+        Log.shared.write("permission: tccutil reset ScreenCapture (bundleID) from settings")
+        AppMaintenance.relaunch()
+    }
+
+    @objc private func openPrivacySettings() {
+        _ = ScreenCapture.requestPermission()
+        AppMaintenance.openPrivacySettings()
+    }
+
+    func setAdvancedVisible(_ visible: Bool) {
+        guard visible != advancedVisible else { return }
+        toggleAdvanced()
+    }
+
+    /// Reveals the developer section (prompt, endpoints, update source, tools).
+    @objc private func toggleAdvanced() {
+        advancedVisible.toggle()
+        advancedTitleView?.isHidden = !advancedVisible
+        advancedBodyView?.isHidden = !advancedVisible
+        advancedToggle?.title = advancedVisible ? "고급 닫기" : "고급"
+        advancedToggle?.invalidateIntrinsicContentSize()
+        advancedToggle?.needsDisplay = true
+        view.layoutSubtreeIfNeeded()
+        scrollView?.layoutSubtreeIfNeeded()
+        if advancedVisible, let scroll = scrollView, let document = scroll.documentView {
+            let bottom = max(0, document.frame.height - scroll.contentView.bounds.height)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
     }
 
     @objc private func resetDefaults() {

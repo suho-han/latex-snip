@@ -36,8 +36,8 @@ final class SettingsWindowTests: XCTestCase {
         controller.loadViewIfNeeded()
         let views = allViews(in: controller.view)
         let buttonTitles = views.compactMap { ($0 as? NSButton)?.title }
-        XCTAssertTrue(buttonTitles.contains { $0.contains("새 커밋") }, "periodic check toggle: \(buttonTitles)")
-        XCTAssertTrue(buttonTitles.contains { $0.contains("자동 업데이트") }, "auto-apply toggle: \(buttonTitles)")
+        XCTAssertTrue(buttonTitles.contains { $0.contains("주기적으로 확인") }, "periodic check toggle: \(buttonTitles)")
+        XCTAssertTrue(buttonTitles.contains { $0.contains("자동 적용") }, "auto-apply toggle: \(buttonTitles)")
         XCTAssertTrue(buttonTitles.contains("지금 확인"), "manual check button: \(buttonTitles)")
 
         let fieldValues = views.compactMap { ($0 as? NSTextField)?.stringValue }

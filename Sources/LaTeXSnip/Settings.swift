@@ -95,6 +95,7 @@ public final class SettingsStore {
         static let updateAutoApply = "updateAutoApply"
         static let updateIntervalMinutes = "updateIntervalMinutes"
         static let updateLastSummary = "updateLastSummary"
+        static let updateLastUserSummary = "updateLastUserSummary"
         static let updateLastCheckedAt = "updateLastCheckedAt"
     }
 
@@ -319,6 +320,12 @@ public final class SettingsStore {
     public var updateLastSummary: String {
         get { defaults.string(forKey: Key.updateLastSummary) ?? "" }
         set { defaults.set(newValue, forKey: Key.updateLastSummary) }
+    }
+
+    /// The same check result phrased for the user (no hashes or paths).
+    public var updateLastUserSummary: String {
+        get { defaults.string(forKey: Key.updateLastUserSummary) ?? "" }
+        set { defaults.set(newValue, forKey: Key.updateLastUserSummary) }
     }
 
     public var updateLastCheckedAt: Date? {

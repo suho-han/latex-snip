@@ -69,7 +69,23 @@ public struct UpdateReport: Equatable {
 
     public var canApply: Bool { state == .available }
 
-    /// Short human line for the menu bar, the settings window and the CLI.
+    /// User-facing line: no commit hashes, no git jargon, no repository paths.
+    /// The detailed `summary` stays for the CLI and the log.
+    public var userSummary: String {
+        switch state {
+        case .upToDate:
+            return "최신 버전을 쓰고 있습니다"
+        case .available:
+            if behind > 0 { return "새 버전이 있습니다 — 메뉴에서 업데이트를 적용하세요" }
+            return "설치본을 다시 빌드하면 새 버전이 반영됩니다"
+        case .blocked:
+            return "새 버전이 있지만 지금은 자동으로 적용할 수 없습니다"
+        case .failed:
+            return "버전을 확인하지 못했습니다"
+        }
+    }
+
+    /// Short technical line for the CLI and the log.
     public var summary: String {
         switch state {
         case .upToDate:

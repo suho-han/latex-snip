@@ -137,6 +137,7 @@ public final class UpdateScheduler {
     private func publish(_ report: UpdateReport) {
         lastReport = report
         settings.updateLastSummary = report.summary
+        settings.updateLastUserSummary = report.userSummary
         settings.updateLastCheckedAt = report.checkedAt ?? Date()
         Log.shared.write("update: check state=\(report.state) local=\(report.localCommit) remote=\(report.remoteCommit) behind=\(report.behind) ahead=\(report.ahead) dirty=\(report.dirtyFiles) installed=\(report.installedCommit)")
         let callback = onReport

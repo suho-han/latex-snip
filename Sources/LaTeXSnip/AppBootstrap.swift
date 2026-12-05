@@ -1,5 +1,39 @@
 import AppKit
 
+/// Process-level maintenance the menu and the settings window both need.
+public enum AppMaintenance {
+
+    public static func openPrivacySettings() {
+        let urls = [
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture",
+        ]
+        for string in urls {
+            if let url = URL(string: string), NSWorkspace.shared.open(url) { return }
+        }
+    }
+
+    public static func relaunch() {
+        let bundlePath = Bundle.main.bundlePath
+        guard bundlePath.hasSuffix(".app") else {
+            NSApp.terminate(nil)
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-n", bundlePath]
+        do {
+            try process.run()
+            Log.shared.write("relaunch: opened \(bundlePath)")
+        } catch {
+            Log.shared.write("relaunch: failed \(error.localizedDescription)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            NSApp.terminate(nil)
+        }
+    }
+}
+
 public enum AppBootstrap {
 
     private static var delegate: AppDelegate?
@@ -130,12 +164,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                                         trailing: "P",
                                         onActivate: { [weak self] in self?.previewLastAction() }))
         }
-        if let error = SnipController.shared.lastError {
-            result.append(StatusMenuRow(title: "최근 오류",
-                                        subtitle: String(error.prefix(60)),
-                                        style: .danger,
-                                        onActivate: { [weak self] in self?.showLogAction() }))
-        }
         if let hint = AppleModelStatus.hint, settings.backend == .applemodel {
             result.append(StatusMenuRow(title: "Apple Intelligence 꺼짐",
                                         subtitle: hint,
@@ -164,30 +192,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         ]
         if let report = UpdateScheduler.shared.lastReport, report.canApply {
             work.append(StatusMenuRow(title: "업데이트 적용",
-                                      subtitle: report.summary,
+                                      subtitle: report.userSummary,
                                       style: .accent,
                                       onActivate: { [weak self] in self?.applyUpdateAction() }))
         } else {
-            let summary = settings.updateLastSummary
+            let summary = settings.updateLastUserSummary
             work.append(StatusMenuRow(title: "업데이트 확인",
                                       subtitle: summary.isEmpty ? nil : summary,
                                       onActivate: { [weak self] in self?.checkUpdateAction() }))
         }
-        work.append(StatusMenuRow(title: "업데이트 로그 열기",
-                                  onActivate: { [weak self] in self?.openUpdateLogAction() }))
         groups.append(work)
 
-        let trusted = ScreenCapture.isTrusted
-        groups.append([
+        // 사용자에게 필요한 것만: 설정, 그리고 권한이 없을 때만 그 안내.
+        var system: [StatusMenuRow] = [
             StatusMenuRow(title: "설정", trailing: "\u{2318},", onActivate: { [weak self] in self?.openSettingsAction() }),
-            StatusMenuRow(title: "화면 기록 권한",
-                          subtitle: trusted ? "허용됨" : "꺼짐 — 켠 뒤 다시 실행하세요",
-                          style: trusted ? .muted : .danger,
-                          onActivate: { [weak self] in self?.permissionAction() }),
-            StatusMenuRow(title: "권한 확인 후 재시작", onActivate: { [weak self] in self?.confirmPermissionAndRelaunch() }),
-            StatusMenuRow(title: "권한 초기화(tccutil) 후 재시작", onActivate: { [weak self] in self?.resetPermissionAndRelaunch() }),
-            StatusMenuRow(title: "로그 열기", onActivate: { [weak self] in self?.showLogAction() }),
-        ])
+        ]
+        if !ScreenCapture.isTrusted {
+            system.append(StatusMenuRow(title: "화면 기록 권한 켜기",
+                                        subtitle: "시스템 설정에서 켠 뒤 다시 시작하세요",
+                                        style: .danger,
+                                        onActivate: { [weak self] in self?.permissionAction() }))
+            system.append(StatusMenuRow(title: "다시 시작",
+                                        onActivate: { [weak self] in self?.confirmPermissionAndRelaunch() }))
+        }
+        groups.append(system)
 
         groups.append([
             StatusMenuRow(title: "종료", trailing: "\u{2318}Q", style: .muted, onActivate: { NSApp.terminate(nil) }),
@@ -246,7 +274,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "나중에")
         if alert.runModal() == .alertFirstButtonReturn, !trusted {
             _ = ScreenCapture.requestPermission()
-            openSystemSettingsPrivacy()
+            AppMaintenance.openPrivacySettings()
         }
     }
 
@@ -262,17 +290,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "나중에")
         if alert.runModal() == .alertFirstButtonReturn {
             _ = ScreenCapture.requestPermission()
-            openSystemSettingsPrivacy()
-        }
-    }
-
-    private func openSystemSettingsPrivacy() {
-        let urls = [
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture",
-        ]
-        for string in urls {
-            if let url = URL(string: string), NSWorkspace.shared.open(url) { return }
+            AppMaintenance.openPrivacySettings()
         }
     }
 
@@ -327,15 +345,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func openUpdateLogAction() {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/LaTeXSnip-update.log")
-        if !FileManager.default.fileExists(atPath: url.path) {
-            FileManager.default.createFile(atPath: url.path, contents: Data())
-        }
-        NSWorkspace.shared.open(url)
-    }
-
     private func showUpdateSourceMissing() {
         let alert = NSAlert()
         alert.messageText = "업데이트 소스를 찾지 못했습니다"
@@ -383,47 +392,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "시스템 설정 열기")
         alert.addButton(withTitle: "닫기")
         if alert.runModal() == .alertFirstButtonReturn {
-            openSystemSettingsPrivacy()
+            AppMaintenance.openPrivacySettings()
         }
-    }
-
-    @objc private func resetPermissionAndRelaunch() {
-        let bundleID = Bundle.main.bundleIdentifier ?? "dev.suhohan.LaTeXSnip"
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        process.arguments = ["reset", "ScreenCapture", bundleID]
-        do {
-            try process.run()
-            process.waitUntilExit()
-            Log.shared.write("permission: tccutil reset ScreenCapture \(bundleID) exited \(process.terminationStatus)")
-        } catch {
-            Log.shared.write("permission: tccutil failed: \(error.localizedDescription)")
-        }
-        relaunch()
     }
 
     private func relaunch() {
-        let bundlePath = Bundle.main.bundlePath
-        guard bundlePath.hasSuffix(".app") else {
-            NSApp.terminate(nil)
-            return
-        }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-n", bundlePath]
-        do {
-            try process.run()
-            Log.shared.write("relaunch: opened \(bundlePath)")
-        } catch {
-            Log.shared.write("relaunch: failed \(error.localizedDescription)")
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            NSApp.terminate(nil)
-        }
-    }
-
-    @objc private func showLogAction() {
-        NSWorkspace.shared.open(Log.shared.fileURL)
+        AppMaintenance.relaunch()
     }
 
     @objc private func quitAction() {

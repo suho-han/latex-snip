@@ -238,6 +238,10 @@ if arguments.contains("--demo-settings") {
     let controller = SettingsWindowController()
     controller.showWindow(nil)
     Timer.scheduledTimer(withTimeInterval: 1.0, repeats: false) { _ in
+        // --advanced opens the developer section before snapshotting it.
+        if arguments.contains("--advanced") {
+            controller.showAdvancedSection()
+        }
         // --scroll-bottom renders the lower half of the form (업데이트 section).
         if arguments.contains("--scroll-bottom"),
            let view = controller.window?.contentView,
@@ -274,13 +278,8 @@ if arguments.contains("--demo-menu") {
         [StatusMenuRow(title: "마지막 결과 복사", subtitle: "\\frac{-b \\pm \\sqrt{b^{2}-4ac}}{2a}"),
          StatusMenuRow(title: "마지막 결과 미리보기", trailing: "P")],
         [StatusMenuRow(title: "최근 변환", badge: "3", submenu: historyRows),
-         StatusMenuRow(title: "업데이트 확인", subtitle: "최신 상태입니다 (e6868fe)"),
-         StatusMenuRow(title: "업데이트 로그 열기")],
-        [StatusMenuRow(title: "설정", trailing: "\u{2318},"),
-         StatusMenuRow(title: "화면 기록 권한", subtitle: "허용됨", style: .muted),
-         StatusMenuRow(title: "권한 확인 후 재시작"),
-         StatusMenuRow(title: "권한 초기화(tccutil) 후 재시작"),
-         StatusMenuRow(title: "로그 열기")],
+         StatusMenuRow(title: "업데이트 확인", subtitle: "최신 상태입니다 (e6868fe)")],
+        [StatusMenuRow(title: "설정", trailing: "\u{2318},")],
         [StatusMenuRow(title: "종료", trailing: "\u{2318}Q", style: .muted)],
     ]
     let content = StatusMenuContent(header: header, groups: groups,
