@@ -116,16 +116,138 @@ public enum BoldWrap {
             let flag = index < flags.count ? (flags[index].bold ? "bold" : ".") : "-"
             lines.append("  \(index) \(flag) \(symbol.text) styled=\(symbol.styled)")
         }
+        let boldGlyphs = flags.filter { $0.bold }
+        let heights = letters.map { Double($0.height) }.sorted()
+        let bandHeight = heights.isEmpty ? 0 : heights[min(heights.count - 1, (heights.count * 3) / 4)]
+        let boldSymbols = BoldWrap.symbols(in: latex).filter { $0.bold && $0.text.count == 1 }
+        lines.append("bold glyphs: " + boldGlyphs.map { "\($0.glyph.height)px" }.joined(separator: ",")
+                     + "  band=" + String(format: "%.0f", bandHeight)
+                     + "  bold symbols: " + boldSymbols.map { $0.text }.joined(separator: ","))
         lines.append("result: " + wrap(latex: latex, around: image))
         return lines.joined(separator: "\n")
+    }
+
+    /// Case from geometry: a bold letter the picture draws at x-height cannot be
+    /// a capital.
+    ///
+    /// The model reads the bold lowercase `x` of `\mathbf{x}_{i}` as a capital
+    /// in every single read, and no amount of stroke measurement fixes that.
+    /// Height does: the glyph is 12 px tall where the same line's letters reach
+    /// 19 px. The bold letters are matched one to one against the bold glyphs,
+    /// so only letters that are already known to be bold can be touched, and a
+    /// genuine capital (`\mathbf{W}` measures at the band height) is left alone.
+    static func correctCase(latex: String,
+                            flags: [(glyph: BoldInk.Glyph, bold: Bool)],
+                            band: [BoldInk.Glyph],
+                            all: [BoldInk.Glyph] = []) -> String {
+        let boldGlyphs = flags.filter { $0.bold }.map { $0.glyph }
+        let boldSymbols = BoldWrap.symbols(in: latex).filter { $0.bold && $0.text.count == 1 }
+        guard !boldGlyphs.isEmpty, boldGlyphs.count == boldSymbols.count else { return latex }
+        let heights = band.map { Double($0.height) }.sorted()
+        guard !heights.isEmpty else { return latex }
+        let bandHeight = heights[min(heights.count - 1, (heights.count * 3) / 4)]
+
+        // Two bold glyphs with the same shape cannot be one lowercase and one
+        // uppercase letter, so a reading that claims both contradicts itself.
+        // When the line has no capital to measure against (every letter at
+        // x-height, as in \mathbf{x}_i\mathbf{x}_i), that contradiction is the
+        // only case evidence there is; the tie is broken towards lowercase,
+        // which is what the same picture is read as most of the time.
+        var signatures: [String: [(BoldInk.Glyph, Symbol)]] = [:]
+        for (glyph, symbol) in zip(boldGlyphs, boldSymbols) {
+            let key = "\(glyph.height / 2)x\(glyph.width / 4)"
+            signatures[key, default: []].append((glyph, symbol))
+        }
+        var forcedCase: [String: String] = [:]
+        for (key, group) in signatures where group.count > 1 {
+            let cases = group.map { $0.1.text }
+            let lowers = cases.filter { $0 == $0.lowercased() }.count
+            let uppers = cases.count - lowers
+            guard lowers != uppers else { forcedCase[key] = cases[0].lowercased(); continue }
+            forcedCase[key] = uppers > lowers ? cases[0].uppercased() : cases[0].lowercased()
+        }
+
+        // A line that carries scripts tells us the main font size: a script is
+        // drawn at about 0.7 of it. \mathbf{x}_i has its bold x exactly at the
+        // x-height of that estimate, while a capital would be 1.4x taller. That
+        // separates lowercase from capital even on a line with no capital of its
+        // own to measure against.
+
+
+        var result = latex
+        var pieces: [(Range<String.Index>, String)] = []
+        for (glyph, symbol) in zip(boldGlyphs, boldSymbols) {
+            // Applied only when the letter carries its own script: a subscript is
+            // drawn at about 0.7 of the main size, so \mathbf{x}_{i} tells us the
+            // x-height (8 / 0.7 = 11.4 px) and the bold glyph at 12 px is that
+            // x-height letter, not a 19 px capital. A letter without a script
+            // (\mathbf{W}\mathbf{x}+\mathbf{b}) gives no such evidence and is
+            // left exactly as the model read it.
+            let scriptHeight = attachedScriptHeight(of: glyph, among: all)
+            let xHeight = scriptHeight.map { $0 / 0.7 } ?? 0
+            // and the letter must not be the tallest letter of its own line:
+            // \mathbf{W}_q is as tall as the line's tallest letter and stays a
+            // capital, while the bold x of \sum \mathbf{x}_i sits below it
+            let tallestLetter = Double(band.map { $0.height }.max() ?? 0)
+            let belowTallest = Double(glyph.height) <= tallestLetter * 0.95
+            if xHeight > 0, belowTallest, Double(glyph.height) <= xHeight * 1.15,
+               let range = symbol.range, symbol.text != symbol.text.lowercased() {
+                let start = latex.index(latex.startIndex, offsetBy: range.lowerBound)
+                let end = latex.index(latex.startIndex, offsetBy: range.upperBound)
+                pieces.append((start..<end, symbol.text.lowercased()))
+                continue
+            }
+            let key = "\(glyph.height / 2)x\(glyph.width / 4)"
+            if let forced = forcedCase[key], forced != symbol.text, let range = symbol.range {
+                let start = latex.index(latex.startIndex, offsetBy: range.lowerBound)
+                let end = latex.index(latex.startIndex, offsetBy: range.upperBound)
+                pieces.append((start..<end, forced))
+                continue
+            }
+            guard let range = symbol.range,
+                  let scalar = symbol.text.unicodeScalars.first,
+                  CharacterSet.uppercaseLetters.contains(scalar) else { continue }
+            guard Double(glyph.height) <= bandHeight * 0.95 else { continue }
+            let start = latex.index(latex.startIndex, offsetBy: range.lowerBound)
+            let end = latex.index(latex.startIndex, offsetBy: range.upperBound)
+            pieces.append((start..<end, symbol.text.lowercased()))
+        }
+        for (range, replacement) in pieces.reversed() {
+            result.replaceSubrange(range, with: replacement)
+        }
+        return result
+    }
+
+    /// Height of a script drawn on a letter (subscript below-right, superscript
+    /// above-right), or nil when the letter carries none.
+    static func attachedScriptHeight(of glyph: BoldInk.Glyph,
+                                     among all: [BoldInk.Glyph]) -> Double? {
+        let limit = max(6.0, Double(glyph.height) * 0.8)
+        let scripts = all.filter { other in
+            let height = Double(other.height)
+            guard height <= limit, height >= 5 else { return false }
+            let overlapsX = other.minX >= glyph.minX - 2 && other.minX <= glyph.maxX + 6
+            let hangsBelow = other.minY >= glyph.maxY - 3
+            let floatsAbove = other.maxY <= glyph.minY + 2
+            return overlapsX && (hangsBelow || floatsAbove)
+        }
+        guard !scripts.isEmpty else { return nil }
+        let heights = scripts.map { Double($0.height) }.sorted()
+        return heights[heights.count / 2]
     }
 
     /// Bold flags per main-band glyph, left to right.
     static func wrap(latex: String, around image: CGImage) -> String {
         let glyphs = BoldInk.glyphs(in: image)
-        let letters = Set(BoldInk.letterBand(glyphs).map { $0.minX })
+        let band = BoldInk.letterBand(glyphs)
+        let letters = Set(band.map { $0.minX })
         let flags = BoldInk.boldFlags(glyphs).filter { letters.contains($0.glyph.minX) }
-        guard flags.count >= 2, flags.contains(where: { $0.bold }) else { return latex }
+        guard !flags.isEmpty else { return latex }
+        // case correction runs before the wrapping guard: bold-sub already
+        // carries the bold, only its letter case is wrong
+        let caseFixed = correctCase(latex: latex, flags: flags, band: band, all: glyphs)
+        guard flags.count >= 2, flags.contains(where: { $0.bold }) else { return caseFixed }
+        let latex = caseFixed
         let symbols = symbols(in: latex)
         // one glyph per symbol, or nothing: a mismatch means the picture and the
         // reading disagree about the formula, and guessing which glyph carries
