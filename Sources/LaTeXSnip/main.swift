@@ -275,8 +275,14 @@ if arguments.contains("--demo-menu") {
     let header = StatusMenuHeader(title: "수식 캡처",
                                   subtitle: "마지막 결과 · \\frac{-b \\pm \\sqrt{b^{2}-4ac}}{2a}",
                                   keys: ["\u{2318}", "\u{21E7}", "X"])
-    let historyRows = ["\\mathbf{x}_{i}^{t}", "2^{n_{k}}", "e^{x^{2}}"].map { StatusMenuRow(title: $0) }
-    let groups: [[StatusMenuRow]] = [
+    let historyRows = ["\\mathbf{x}_{i}^{t}", "2^{n_{k}}", "e^{x^{2}}"].map { latex in
+        StatusMenuRow(title: latex, formula: latex)
+    }
+    // --submenu: 서브메뉴(최근 변환)만 따로 렌더한다 — 수식 이미지 행 확인용.
+    let submenuOnly = arguments.contains("--submenu")
+    let groups: [[StatusMenuRow]] = submenuOnly
+        ? [historyRows]
+        : [
         [StatusMenuRow(title: "마지막 결과 복사", subtitle: "\\frac{-b \\pm \\sqrt{b^{2}-4ac}}{2a}"),
          StatusMenuRow(title: "마지막 결과 미리보기", trailing: "P")],
         [StatusMenuRow(title: "최근 변환", badge: "3", submenu: historyRows),

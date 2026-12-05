@@ -61,4 +61,16 @@ final class StatusMenuTests: XCTestCase {
         XCTAssertEqual(content.interactiveRows.count, 1)
         XCTAssertFalse(content.interactiveRows[0].row.isEnabled)
     }
+
+    /// 최근 변환 행: 렌더된 수식 이미지를 가지고, 같은 LaTeX은 캐시로 재사용한다.
+    func testFormulaRowRendersAndCaches() {
+        FormulaGlyph.cache.removeAllObjects()
+        let row = StatusMenuRow(title: "\\frac{-b \\pm \\sqrt{b^{2}-4ac}}{2a}",
+                                formula: "\\frac{-b \\pm \\sqrt{b^{2}-4ac}}{2a}")
+        let entry = try? XCTUnwrap(FormulaGlyph.prepared(row.formula ?? ""))
+        guard let entry else { return }
+        XCTAssertGreaterThan(entry.displaySize.width, 4)
+        XCTAssertLessThanOrEqual(entry.displaySize.width, 240, "서브메뉴 폭 안에 들어와야 한다")
+        XCTAssertIdentical(FormulaGlyph.prepared(row.formula ?? ""), entry, "같은 수식은 캐시에서 온다")
+    }
 }

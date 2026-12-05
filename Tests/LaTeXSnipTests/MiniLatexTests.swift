@@ -131,4 +131,26 @@ final class MiniLatexTests: XCTestCase {
             XCTFail("no image")
         }
     }
+
+    /// 배경을 생략하면 투명 배경에 글리프만 남는다 — 다크 패널에서 색을 덧칠해
+    /// 쓰기 위한 형태다.
+    func testTransparentBackgroundKeepsAlpha() {
+        let output = MiniLatexRenderer.render("x + y", background: nil)
+        let image = try? XCTUnwrap(output.image)
+        guard let image else { return }
+        var transparentPixels = 0
+        var inkedPixels = 0
+        guard let data = image.dataProvider?.data as Data?,
+              let bytes = data.withUnsafeBytes({ $0.bindMemory(to: UInt8.self).baseAddress }) else {
+            XCTFail("픽셀을 읽을 수 없다")
+            return
+        }
+        let count = data.count
+        for offset in stride(from: 0, to: count - 3, by: 4) {
+            let alpha = bytes[offset + 3]
+            if alpha == 0 { transparentPixels += 1 } else { inkedPixels += 1 }
+        }
+        XCTAssertGreaterThan(inkedPixels, 0, "글리프가 그려져야 한다")
+        XCTAssertGreaterThan(transparentPixels, 0, "배경은 투명해야 한다")
+    }
 }

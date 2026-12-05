@@ -15,10 +15,33 @@ struct StatusMenuRow {
     var subtitle: String?
     var trailing: String?
     var badge: String?
+    /// 있으면 제목 대신 이 LaTeX를 미니 렌더러로 그린 이미지를 보여준다.
+    /// 렌더링에 실패하면 title 텍스트로 되돌아간다.
+    var formula: String?
     var style: Style = .normal
     var isEnabled = true
     var submenu: [StatusMenuRow]?
     var onActivate: (() -> Void)?
+
+    init(title: String,
+         subtitle: String? = nil,
+         trailing: String? = nil,
+         badge: String? = nil,
+         formula: String? = nil,
+         style: Style = .normal,
+         isEnabled: Bool = true,
+         submenu: [StatusMenuRow]? = nil,
+         onActivate: (() -> Void)? = nil) {
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing
+        self.badge = badge
+        self.formula = formula
+        self.style = style
+        self.isEnabled = isEnabled
+        self.submenu = submenu
+        self.onActivate = onActivate
+    }
 }
 
 /// Header of the panel: what the app does and the shortcut that does it.
@@ -26,6 +49,61 @@ struct StatusMenuHeader {
     var title: String
     var subtitle: String
     var keys: [String]
+}
+
+// MARK: - Rendered formula
+
+/// 한 행에 들어갈 크기로 렌더한 수식 이미지. 패널이 열릴 때마다 행이 다시 만들어지므로
+/// LaTeX 문자열을 키로 캐시해 두어 반복 렌더링을 피한다.
+enum FormulaGlyph {
+
+    final class Entry {
+        let image: CGImage
+        /// 레티나 2배로 렌더했으므로 화면 크기는 절반.
+        let displaySize: NSSize
+
+        init(image: CGImage, displaySize: NSSize) {
+            self.image = image
+            self.displaySize = displaySize
+        }
+    }
+
+    static let cache = NSCache<NSString, Entry>()
+
+    /// 투명 배경에 렌더한 뒤 패널 글자색으로 칠해 다크 패널 위에서 읽히게 한다.
+    static func prepared(_ latex: String) -> Entry? {
+        let key = latex as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        let output = MiniLatexRenderer.render(latex,
+                                              baseSize: 15,
+                                              maxWidth: 240,
+                                              scale: 2,
+                                              background: nil)
+        guard var image = output.image, image.width > 0, image.height > 0 else { return nil }
+        if let tinted = tinted(image, color: Brand.text.cgColor) { image = tinted }
+        let entry = Entry(image: image,
+                          displaySize: NSSize(width: CGFloat(image.width) / 2,
+                                              height: CGFloat(image.height) / 2))
+        cache.setObject(entry, forKey: key)
+        return entry
+    }
+
+    /// 글리프 알파를 마스크 삼아 색을 덧칠한다. 배경은 투명한 채 유지된다.
+    static func tinted(_ image: CGImage, color: CGColor) -> CGImage? {
+        guard let context = CGContext(data: nil,
+                                      width: image.width,
+                                      height: image.height,
+                                      bitsPerComponent: 8,
+                                      bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.draw(image, in: rect)
+        context.setBlendMode(.sourceAtop)
+        context.setFillColor(color)
+        context.fill(rect)
+        return context.makeImage()
+    }
 }
 
 // MARK: - Row
@@ -51,7 +129,12 @@ final class StatusMenuRowView: NSView {
 
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: row.subtitle == nil ? 32 : 42)
+        NSSize(width: NSView.noIntrinsicMetric, height: Self.rowHeight(row))
+    }
+
+    private static func rowHeight(_ row: StatusMenuRow) -> CGFloat {
+        if row.formula != nil { return 36 }
+        return row.subtitle == nil ? 32 : 42
     }
 
     override func updateTrackingAreas() {
@@ -137,7 +220,23 @@ final class StatusMenuRowView: NSView {
 
         let textX: CGFloat = 12
         let textWidth = max(20, cursor - textX - 8)
-        if let subtitle = row.subtitle {
+        if let formula = row.formula, let entry = FormulaGlyph.prepared(formula) {
+            // 렌더된 수식을 행 높이에 맞춰 왼쪽에 그린다. 렌더 실패 시 아래 텍스트로 되돌아간다.
+            var size = entry.displaySize
+            let maxHeight: CGFloat = 26
+            if size.height > maxHeight {
+                size = NSSize(width: size.width * maxHeight / size.height, height: maxHeight)
+            }
+            if size.width > textWidth {
+                size = NSSize(width: textWidth, height: size.height * textWidth / size.width)
+            }
+            let rect = NSRect(x: textX,
+                              y: (bounds.height - size.height) / 2,
+                              width: size.width,
+                              height: size.height)
+            let context = NSGraphicsContext.current?.cgContext
+            context?.draw(entry.image, in: rect)
+        } else if let subtitle = row.subtitle {
             Brand.draw(row.title, font: Brand.Font.strong(12.5), color: titleColor,
                        in: NSRect(x: textX, y: 4, width: textWidth, height: 17))
             Brand.draw(subtitle, font: Brand.Font.caption(10.5), color: Brand.textFaint,
@@ -554,12 +653,18 @@ final class StatusMenuPanelController: NSObject, NSWindowDelegate {
         return false
     }
 
-    private func rows() -> [StatusMenuRowView] {
-        (panel?.contentView as? StatusMenuContent)?.interactiveRows.filter { $0.row.isEnabled } ?? []
+    /// The rows keyboard navigation walks. The submenu — 최근 변환 — holds the
+    /// copy actions, so once it is open the arrows and Enter act on its rows.
+    private var activeRows: [StatusMenuRowView] {
+        if let submenu, submenu.isVisible,
+           let content = submenu.contentView as? StatusMenuContent {
+            return content.interactiveRows.filter { $0.row.isEnabled }
+        }
+        return (panel?.contentView as? StatusMenuContent)?.interactiveRows.filter { $0.row.isEnabled } ?? []
     }
 
     private func moveSelection(_ delta: Int) {
-        let views = rows()
+        let views = activeRows
         guard !views.isEmpty else { return }
         for view in views { view.isSelected = false }
         selection = (selection + delta + views.count) % views.count
@@ -571,7 +676,7 @@ final class StatusMenuPanelController: NSObject, NSWindowDelegate {
     }
 
     private func activateSelection() {
-        let views = rows()
+        let views = activeRows
         guard selection >= 0, selection < views.count else {
             dismiss()
             return

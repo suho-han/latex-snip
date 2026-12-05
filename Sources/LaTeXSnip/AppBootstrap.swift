@@ -178,7 +178,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             historyRows.append(StatusMenuRow(title: "아직 변환한 수식이 없습니다", style: .muted, isEnabled: false))
         } else {
             for (index, latex) in history.enumerated() {
-                let row = StatusMenuRow(title: latex, trailing: nil, onActivate: { [weak self] in
+                // 렌더된 수식을 보여주고, 클릭하면 LaTeX 코드를 클립보드에 복사한다.
+                let row = StatusMenuRow(title: latex,
+                                        formula: latex,
+                                        onActivate: { [weak self] in
                     self?.copyHistory(index)
                 })
                 historyRows.append(row)

@@ -13,10 +13,12 @@ public enum MiniLatexRenderer {
         public let unknownCommands: [String]
     }
 
+    /// - Parameter background: 배경색. nil이면 투명 배경(알파 채널만 있는 글리프)으로 렌더한다.
     public static func render(_ latex: String,
                               baseSize: CGFloat = 26,
                               maxWidth: CGFloat = 1200,
-                              scale: CGFloat = 2) -> Output {
+                              scale: CGFloat = 2,
+                              background: CGColor? = CGColor(red: 1, green: 1, blue: 1, alpha: 1)) -> Output {
         let parsed = MiniLatex.parse(latex)
         var laid = layout(parsed.root, size: baseSize, style: .plain)
         if laid.size.width > maxWidth {
@@ -41,8 +43,10 @@ public enum MiniLatexRenderer {
             return Output(image: nil, unknownCommands: parsed.unknownCommands)
         }
 
-        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: CGFloat(pixelWidth), height: CGFloat(pixelHeight)))
+        if let background {
+            context.setFillColor(background)
+            context.fill(CGRect(x: 0, y: 0, width: CGFloat(pixelWidth), height: CGFloat(pixelHeight)))
+        }
         context.scaleBy(x: scale, y: scale)
         context.setFillColor(CGColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1))
         laid.draw(context, CGPoint(x: padding, y: height - padding - laid.size.height))
