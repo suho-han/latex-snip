@@ -126,6 +126,17 @@ for frame in frames {
         let size = NSSize(width: shot.size.width * scale, height: shot.size.height * scale)
         let origin = NSPoint(x: target.midX - size.width / 2, y: target.midY - size.height / 2)
         shot.draw(in: NSRect(origin: origin, size: size))
+        if let label = frame["label"] as? String, !label.isEmpty {
+            let text = NSAttributedString(string: label, attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+                .foregroundColor: mint,
+            ])
+            let chip = NSSize(width: text.size().width + 20, height: 24)
+            let rect = NSRect(x: origin.x + size.width - chip.width - 14, y: origin.y + 10,
+                              width: chip.width, height: chip.height)
+            rounded(rect, radius: 12, fill: mint.withAlphaComponent(0.16))
+            text.draw(at: NSPoint(x: rect.minX + 10, y: rect.midY - text.size().height / 2))
+        }
         NSGraphicsContext.restoreGraphicsState()
         if let cg = rep.cgImage { images.append(cg) }
         continue
@@ -225,19 +236,26 @@ for frame in frames {
     images.append(cg)
 }
 
-// Contact sheet: all frames side by side (a still image is easier to skim).
-let sheetWidth = width * CGFloat(images.count)
+// Contact sheet: a grid of every frame (up to four per row).
+let columns = min(images.count, 4)
+let rows = (images.count + columns - 1) / columns
+let sheetWidth = width * CGFloat(columns)
+let sheetHeight = height * CGFloat(rows)
 let sheet = NSBitmapImageRep(bitmapDataPlanes: nil,
-                             pixelsWide: Int(sheetWidth), pixelsHigh: Int(height),
+                             pixelsWide: Int(sheetWidth), pixelsHigh: Int(sheetHeight),
                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                              isPlanar: false, colorSpaceName: .deviceRGB,
                              bytesPerRow: 0, bitsPerPixel: 0)!
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: sheet)
 bg.setFill()
-NSRect(x: 0, y: 0, width: sheetWidth, height: height).fill()
+NSRect(x: 0, y: 0, width: sheetWidth, height: sheetHeight).fill()
 for (index, image) in images.enumerated() {
-    let rect = NSRect(x: CGFloat(index) * width, y: 0, width: width, height: height)
+    let column = index % columns
+    let row = index / columns
+    let rect = NSRect(x: CGFloat(column) * width,
+                      y: sheetHeight - CGFloat(row + 1) * height,
+                      width: width, height: height)
     NSImage(cgImage: image, size: NSSize(width: width, height: height)).draw(in: rect)
 }
 NSGraphicsContext.restoreGraphicsState()
@@ -252,13 +270,22 @@ guard let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out
     FileHandle.standardError.write("GIF 를 쓸 수 없습니다: \(outPath)\n".data(using: .utf8)!)
     exit(2)
 }
-let properties: [String: Any] = [
+let frameDelays = frames.map { (frame: [String: Any]) -> Double in
+    (frame["delay"] as? Double) ?? delay
+}
+let loopProperties: [String: Any] = [
     kCGImagePropertyGIFDictionary as String: [
         kCGImagePropertyGIFLoopCount as String: 0,
-        kCGImagePropertyGIFDelayTime as String: delay,
     ],
 ]
-for image in images {
+CGImageDestinationSetProperties(destination, loopProperties as CFDictionary)
+for (index, image) in images.enumerated() {
+    let properties: [String: Any] = [
+        kCGImagePropertyGIFDictionary as String: [
+            kCGImagePropertyGIFDelayTime as String: frameDelays[index],
+            kCGImagePropertyGIFUnclampedDelayTime as String: frameDelays[index],
+        ],
+    ]
     CGImageDestinationAddImage(destination, image, properties as CFDictionary)
 }
 if CGImageDestinationFinalize(destination) {
