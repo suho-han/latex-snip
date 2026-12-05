@@ -140,7 +140,7 @@ for frame in frames {
     var textX = card.minX + 20
     if let imagePath = frame["image"] as? String,
        let nsimage = NSImage(contentsOfFile: imagePath) {
-        let box = NSRect(x: card.minX + 20, y: card.minY + 30, width: 520, height: card.height - 116)
+        let box = NSRect(x: card.minX + 20, y: card.minY + 28, width: 520, height: card.height - 130)
         rounded(box, radius: 12, fill: .white)
         let inset = box.insetBy(dx: 12, dy: 12)
         let size = nsimage.size
@@ -151,6 +151,9 @@ for frame in frames {
         let scale = zoom ?? min(inset.width / max(size.width, 1), inset.height / max(size.height, 1))
         let drawSize = NSSize(width: size.width * scale, height: size.height * scale)
         let origin = NSPoint(x: inset.midX - drawSize.width / 2, y: inset.midY - drawSize.height / 2)
+        if (frame["debug"] as? Bool) == true {
+            print("debug frame=\(title) image=\(size) zoom=\(String(describing: zoom)) scale=\(scale) draw=\(drawSize) inset=\(inset) box=\(box)")
+        }
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: inset, xRadius: 6, yRadius: 6).addClip()
         if (frame["nearest"] as? Bool) == true {
@@ -168,8 +171,8 @@ for frame in frames {
 
     // Right: recogniser output in its own code card, plus the verdict badge.
     let textWidth = card.maxX - 24 - textX
-    let panelRect = NSRect(x: textX - 14, y: card.minY + 22,
-                           width: textWidth + 28, height: card.height - 108)
+    let panelRect = NSRect(x: textX - 14, y: card.minY + 24,
+                           width: textWidth + 28, height: card.height - 126)
     rounded(panelRect, radius: 12, fill: color(0x0F1622), stroke: color(0x1E2A3D))
     let innerX = panelRect.minX + 14
     let innerW = panelRect.width - 28
