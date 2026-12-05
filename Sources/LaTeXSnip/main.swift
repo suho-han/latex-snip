@@ -85,6 +85,15 @@ func value(for flag: String, in args: [String]) -> String? {
     return args[index + 1]
 }
 
+/// Every value of a repeatable flag: --set scale=off --set verify=off
+func values(for flag: String, in args: [String]) -> [String] {
+    var found: [String] = []
+    for (index, argument) in args.enumerated() where argument == flag && index + 1 < args.count {
+        found.append(args[index + 1])
+    }
+    return found
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 let settings = SettingsStore.shared
 
@@ -243,6 +252,14 @@ if arguments.contains("--demo-settings") {
         // --advanced opens the developer section before snapshotting it.
         if arguments.contains("--advanced") {
             controller.showAdvancedSection()
+        }
+        for pair in values(for: "--set", in: arguments) {
+            let parts = pair.split(separator: "=")
+            guard parts.count == 2 else { continue }
+            controller.setSwitch(key: String(parts[0]), on: parts[1] == "on")
+        }
+        if let key = value(for: "--focus", in: arguments) {
+            controller.scrollToDemo(key: key)
         }
         // --scroll-bottom renders the lower half of the form (업데이트 section).
         if arguments.contains("--scroll-bottom"),

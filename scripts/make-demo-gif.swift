@@ -118,6 +118,19 @@ for frame in frames {
 
     let pad: CGFloat = 22
     let card = NSRect(x: pad, y: pad, width: width - pad * 2, height: height - pad * 2)
+
+    // A full-window screenshot (settings / menu) is drawn as-is, scaled to fit.
+    if let path = frame["fullImage"] as? String, let shot = NSImage(contentsOfFile: path) {
+        let target = card.insetBy(dx: 4, dy: 4)
+        let scale = min(target.width / max(shot.size.width, 1), target.height / max(shot.size.height, 1))
+        let size = NSSize(width: shot.size.width * scale, height: shot.size.height * scale)
+        let origin = NSPoint(x: target.midX - size.width / 2, y: target.midY - size.height / 2)
+        shot.draw(in: NSRect(origin: origin, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        if let cg = rep.cgImage { images.append(cg) }
+        continue
+    }
+
     rounded(card, radius: 18, fill: panel, stroke: color(0x233047))
 
     // Header: mint dot + item title, state in the subtitle.

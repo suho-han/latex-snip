@@ -61,6 +61,16 @@ final class SettingsWindowController: NSWindowController {
         contentController?.setAdvancedVisible(true)
     }
 
+    /// Demo harness hook (--demo-settings --set scale=off).
+    func setSwitch(key: String, on: Bool) {
+        contentController?.setSwitch(key: key, on: on)
+    }
+
+    /// Demo harness hook (--demo-settings --focus scale).
+    func scrollToDemo(key: String) {
+        contentController?.scrollToDemo(key: key)
+    }
+
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         window?.center()
@@ -131,6 +141,10 @@ final class SettingsViewController: NSViewController {
     private var permissionButton: BrandButton?
     private var scrollView: NSScrollView?
     private var advancedVisible = false
+    /// Example strips under the recognition switches, keyed by behavior.
+    private var demoStrips: [String: BrandDemoStrip] = [:]
+    private var demoKeyForToggle: [ObjectIdentifier: String] = [:]
+    private var recognitionToggles: [BrandSwitch] = []
 
     override func loadView() {
         let panel = BrandPanelBackground(frame: NSRect(x: 0, y: 0,
@@ -150,6 +164,7 @@ final class SettingsViewController: NSViewController {
         Brand.enforceDark(view)
         buildUI()
         loadValues()
+        refreshDemoStrips()
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -244,6 +259,57 @@ final class SettingsViewController: NSViewController {
         return card
     }
 
+    /// A recognition switch plus its measured before/after example.
+    private func switchRow(_ toggle: BrandSwitch, key: String) -> NSView {
+        guard let demo = RecognitionDemo.demo(for: key) else { return toggle }
+        let strip = BrandDemoStrip(demo: demo)
+        strip.set(active: toggle.state == .on)
+        demoStrips[key] = strip
+        let stack = NSStackView(views: [toggle, strip])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        strip.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return stack
+    }
+
+    /// The strips are built before loadValues() sets the switch states, so the
+    /// highlight is snapped to the loaded values once everything exists.
+    private func refreshDemoStrips() {
+        for toggle in recognitionToggles {
+            guard let key = demoKeyForToggle[ObjectIdentifier(toggle)] else { continue }
+            demoStrips[key]?.set(active: toggle.state == .on)
+        }
+    }
+
+    @objc private func recognitionToggled(_ sender: BrandSwitch) {
+        guard let key = demoKeyForToggle[ObjectIdentifier(sender)] else { return }
+        demoStrips[key]?.set(active: sender.state == .on)
+    }
+
+    /// Demo harness hook: scrolls the switch's example strip into view.
+    func scrollToDemo(key: String) {
+        guard let strip = demoStrips[key], let scroll = scrollView, let document = scroll.documentView else {
+            return
+        }
+        view.layoutSubtreeIfNeeded()
+        scroll.layoutSubtreeIfNeeded()
+        let frame = strip.convert(strip.bounds, to: document)
+        let target = max(0, frame.minY - 150)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: target))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// Demo harness hook: --demo-settings --set scale=off
+    func setSwitch(key: String, on: Bool) {
+        guard let toggle = recognitionToggles.first(where: { demoKeyForToggle[ObjectIdentifier($0)] == key }) else {
+            return
+        }
+        toggle.state = on ? .on : .off
+        recognitionToggled(toggle)
+    }
+
     private func fieldBox(_ field: NSTextField, placeholder: String) -> BrandFieldBox {
         let box = BrandFieldBox(field: field)
         box.placeholder = placeholder
@@ -324,13 +390,20 @@ final class SettingsViewController: NSViewController {
             recorderHint,
         ]
 
-        // 인식 동작
+        // 인식 동작 — 스위치마다 그 동작이 실제로 바꾼 결과를 나란히 보여준다.
+        let toggles: [(BrandSwitch, String)] = [
+            (verifyCheck, "verify"), (scaleCheck, "scale"), (nestedCheck, "nest"),
+            (fracCheck, "frac"), (boldCheck, "bold"), (accentCheck, "accent"),
+            (warmupCheck, "warmup"),
+        ]
         var switchRows: [NSView] = []
-        for (index, toggle) in [verifyCheck, scaleCheck, nestedCheck, fracCheck, boldCheck, accentCheck, warmupCheck].enumerated() {
+        for (index, pair) in toggles.enumerated() {
             if index > 0 { switchRows.append(divider()) }
-            toggle.target = self
-            toggle.action = nil
-            switchRows.append(toggle)
+            pair.0.target = self
+            pair.0.action = #selector(recognitionToggled(_:))
+            demoKeyForToggle[ObjectIdentifier(pair.0)] = pair.1
+            recognitionToggles.append(pair.0)
+            switchRows.append(switchRow(pair.0, key: pair.1))
         }
 
         // 업데이트: 사용자에게 필요한 것만 (주기 확인, 간격, 지금 확인).
@@ -780,6 +853,7 @@ final class SettingsViewController: NSViewController {
         settings.updateAutoApply = false
         settings.updateIntervalMinutes = 360
         loadValues()
+        refreshDemoStrips()
         if settings === SettingsStore.shared { UpdateScheduler.shared.start() }
     }
 }
