@@ -70,6 +70,8 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --demo-overlay <formula.png>             선택 오버레이 스모크 테스트
   LaTeXSnip --demo-ui --demo-settings                UI 스모크 테스트
   LaTeXSnip --render <out.png> --latex "<latex>"     미리보기 렌더러
+  LaTeXSnip --recognize <png> [--scale N]            한 장만 인식해 LaTeX 출력
+  LaTeXSnip --upscale <png> [--scale N] [--out p]    모델에 보낼 확대본만 저장 (데모용)
   LaTeXSnip --backends         이 빌드가 제공하는 엔진 목록
   LaTeXSnip --update-check     git 원격에 새 커밋이 있는지 확인 (--json: 기계용 출력)
   LaTeXSnip --update-apply     fast-forward + 재빌드 + /Applications 재설치 + 재실행
@@ -364,6 +366,29 @@ if let path = value(for: "--render", in: arguments) {
     do {
         try ImageTools.writePNG(image, to: URL(fileURLWithPath: path))
         printOut("saved \(path) \(image.width)x\(image.height) unknown=\(output.unknownCommands.joined(separator: ","))")
+        exit(0)
+    } catch {
+        printErr("저장 실패: " + error.localizedDescription)
+        exit(1)
+    }
+}
+
+if let path = value(for: "--upscale", in: arguments) {
+    // Writes exactly the pixels the recogniser would receive with `--scale N`
+    // (used by the demo GIFs, which must show the real enlarged crop).
+    let factor = Int(value(for: "--scale", in: arguments) ?? "2") ?? 2
+    guard let image = try? ImageTools.loadImage(URL(fileURLWithPath: path)) else {
+        printErr("이미지를 열 수 없습니다: \(path)")
+        exit(2)
+    }
+    guard let up = ImageTools.upscaled(image, factor: factor) else {
+        printErr("확대 실패")
+        exit(2)
+    }
+    let out = value(for: "--out", in: arguments) ?? "/tmp/upscaled.png"
+    do {
+        try ImageTools.writePNG(up, to: URL(fileURLWithPath: out))
+        printOut("saved \(out) \(up.width)x\(up.height) factor=\(factor)")
         exit(0)
     } catch {
         printErr("저장 실패: " + error.localizedDescription)
