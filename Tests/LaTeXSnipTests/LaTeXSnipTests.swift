@@ -184,7 +184,8 @@ final class SettingsStoreTests: XCTestCase {
         let store = SettingsStore(suite: suite)
         XCTAssertEqual(store.backend, RecognizerBackend.defaultBackend)
         XCTAssertFalse(store.prompt.isEmpty)
-        XCTAssertEqual(store.hotKeyCode, 37)
+        XCTAssertEqual(store.hotKeyCode, 7)                      // X
+        XCTAssertEqual(store.hotKeyModifiers, 768)               // ⌘⇧ (cmd 256 + shift 512)
 
         store.backend = .openai
         store.hotKeyCode = 40

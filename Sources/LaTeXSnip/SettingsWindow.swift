@@ -355,8 +355,8 @@ final class SettingsViewController: NSViewController {
         settings.openAIModel = "gpt-4.1-mini"
         settings.openAIBaseURL = "https://api.openai.com/v1"
         settings.prompt = SettingsStore.defaultPrompt
-        settings.hotKeyCode = 37
-        settings.hotKeyModifiers = HotKeyNames.cmd | HotKeyNames.option | HotKeyNames.control
+        settings.hotKeyCode = SettingsStore.defaultHotKeyCode
+        settings.hotKeyModifiers = SettingsStore.defaultHotKeyModifiers
         settings.updateRepoPath = ""
         settings.updateRemote = "origin"
         settings.updateAutoCheck = true

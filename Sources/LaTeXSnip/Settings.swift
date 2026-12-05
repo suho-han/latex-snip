@@ -98,6 +98,10 @@ public final class SettingsStore {
         static let updateLastCheckedAt = "updateLastCheckedAt"
     }
 
+    // Carbon virtual key code for X (7) with ⌘⇧ — the snip shortcut out of the box.
+    public static let defaultHotKeyCode: UInt32 = 7
+    public static let defaultHotKeyModifiers: UInt32 = HotKeyNames.cmd | HotKeyNames.shift
+
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
 
     private let defaults: UserDefaults
@@ -114,8 +118,8 @@ public final class SettingsStore {
             Key.openAIBaseURL: "https://api.openai.com/v1",
             Key.openAIKey: "",
             Key.prompt: SettingsStore.defaultPrompt,
-            Key.hotKeyCode: Int(37),
-            Key.hotKeyModifiers: Int(256 + 2048 + 4096),
+            Key.hotKeyCode: Int(SettingsStore.defaultHotKeyCode),
+            Key.hotKeyModifiers: Int(SettingsStore.defaultHotKeyModifiers),
             Key.expandMargin: 6.0,
         ])
     }
