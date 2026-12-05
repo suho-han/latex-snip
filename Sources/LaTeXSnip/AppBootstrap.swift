@@ -23,13 +23,12 @@ public enum AppBootstrap {
     }
 }
 
-public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let settings = SettingsStore.shared
     private var statusItem: NSStatusItem?
     private var settingsWindowController: SettingsWindowController?
-    private var backendItem: NSMenuItem?
-    private var historyMenu = NSMenu()
+    private let menuController = StatusMenuPanelController()
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         Log.shared.write("launch: bundle=\(Bundle.main.bundlePath) trusted=\(ScreenCapture.isTrusted) cdhash=\(Diagnostics.cdhash())")
@@ -44,6 +43,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             self?.registerHotKey()
         }
 
+
     }
 
     public func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
@@ -53,17 +53,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            if let image = NSImage(systemSymbolName: "function", accessibilityDescription: "LaTeXSnip") {
-                image.isTemplate = true
-                button.image = image
-            } else {
-                button.title = "fx"
-            }
+            let image = BrandIcon.statusBarImage()
+            image.accessibilityDescription = "LaTeXSnip"
+            button.image = image
+            button.target = self
+            button.action = #selector(toggleMenu(_:))
             button.toolTip = "LaTeXSnip — " + HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers)
         }
-        let menu = NSMenu()
-        menu.delegate = self
-        item.menu = menu
         statusItem = item
         if let button = item.button {
             Log.shared.write("status item: created (hasButton=true, visible=\(button.isHidden == false))")
@@ -72,123 +68,137 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         }
     }
 
-    public func menuNeedsUpdate(_ menu: NSMenu) {
-        rebuildMenu(menu)
+    // MARK: - Custom status menu
+
+    @objc private func toggleMenu(_ sender: Any?) {
+        guard let button = statusItem?.button else { return }
+        if menuController.isVisible {
+            menuController.dismiss()
+            return
+        }
+        menuController.present(relativeTo: button,
+                               header: menuHeader(),
+                               groups: menuGroups(),
+                               footer: menuFooter(),
+                               onCapture: { [weak self] in self?.capture() })
     }
 
-    private func rebuildMenu(_ menu: NSMenu) {
-        menu.removeAllItems()
-
-        let captureItem = NSMenuItem(title: "수식 캡처",
-                                     action: #selector(captureAction),
-                                     keyEquivalent: "")
-        captureItem.target = self
-        captureItem.toolTip = HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers)
-        menu.addItem(captureItem)
-
-        let backendLabel = NSMenuItem(title: "인식 엔진: " + settings.backend.title, action: nil, keyEquivalent: "")
-        backendLabel.isEnabled = false
-        menu.addItem(backendLabel)
-
-        if let hint = AppleModelStatus.hint, settings.backend == .applemodel {
-            let warning = NSMenuItem(title: hint,
-                                     action: #selector(openAppleIntelligenceAction),
-                                     keyEquivalent: "")
-            warning.target = self
-            warning.toolTip = AppleModelStatus.detail + " · 시스템 설정 > Apple Intelligence 및 Siri"
-            menu.addItem(warning)
+    private func backendShortTitle() -> String {
+        switch settings.backend {
+        case .applemodel: return "Apple 온디바이스"
+        case .openai: return "OpenAI API"
+        case .codex: return "Codex CLI"
         }
+    }
 
+    /// The shortcut as individual key chips, in the order macOS shows them.
+    private func keyChips() -> [String] {
+        var chips: [String] = []
+        let modifiers = settings.hotKeyModifiers
+        if modifiers & HotKeyNames.control != 0 { chips.append("\u{2303}") }
+        if modifiers & HotKeyNames.option != 0 { chips.append("\u{2325}") }
+        if modifiers & HotKeyNames.shift != 0 { chips.append("\u{21E7}") }
+        if modifiers & HotKeyNames.cmd != 0 { chips.append("\u{2318}") }
+        chips.append(HotKeyNames.name(forKeyCode: settings.hotKeyCode))
+        return chips
+    }
+
+    private func menuHeader() -> StatusMenuHeader {
+        var subtitle = "인식 엔진 · " + backendShortTitle()
         if let last = SnipController.shared.lastLatex {
-            let lastItem = NSMenuItem(title: "마지막 결과 복사", action: #selector(copyLastAction), keyEquivalent: "")
-            lastItem.target = self
-            lastItem.toolTip = last
-            menu.addItem(lastItem)
+            subtitle = "마지막 결과 · " + last
+        }
+        if !ScreenCapture.isTrusted {
+            subtitle = "화면 기록 권한이 꺼져 있습니다"
+        }
+        return StatusMenuHeader(title: "수식 캡처", subtitle: subtitle, keys: keyChips())
+    }
 
-            let previewItem = NSMenuItem(title: "마지막 결과 미리보기", action: #selector(previewLastAction), keyEquivalent: "p")
-            previewItem.target = self
-            menu.addItem(previewItem)
+    private func menuFooter() -> String {
+        "LaTeXSnip " + RecognizerBackend.version + " · 단축키와 엔진은 설정에서 바꿉니다"
+    }
+
+    private func menuGroups() -> [[StatusMenuRow]] {
+        var groups: [[StatusMenuRow]] = []
+
+        var result: [StatusMenuRow] = []
+        if let last = SnipController.shared.lastLatex {
+            result.append(StatusMenuRow(title: "마지막 결과 복사",
+                                        subtitle: last,
+                                        onActivate: { [weak self] in self?.copyLastAction() }))
+            result.append(StatusMenuRow(title: "마지막 결과 미리보기",
+                                        trailing: "P",
+                                        onActivate: { [weak self] in self?.previewLastAction() }))
         }
         if let error = SnipController.shared.lastError {
-            let errorItem = NSMenuItem(title: "최근 오류: " + String(error.prefix(48)),
-                                       action: #selector(showLogAction),
-                                       keyEquivalent: "")
-            errorItem.target = self
-            menu.addItem(errorItem)
+            result.append(StatusMenuRow(title: "최근 오류",
+                                        subtitle: String(error.prefix(60)),
+                                        style: .danger,
+                                        onActivate: { [weak self] in self?.showLogAction() }))
         }
+        if let hint = AppleModelStatus.hint, settings.backend == .applemodel {
+            result.append(StatusMenuRow(title: "Apple Intelligence 꺼짐",
+                                        subtitle: hint,
+                                        style: .danger,
+                                        onActivate: { [weak self] in self?.openAppleIntelligenceAction() }))
+        }
+        if !result.isEmpty { groups.append(result) }
 
-        menu.addItem(.separator())
-
-        let historyItem = NSMenuItem(title: "최근 변환", action: nil, keyEquivalent: "")
-        historyMenu.removeAllItems()
+        var historyRows: [StatusMenuRow] = []
         let history = settings.history
         if history.isEmpty {
-            let empty = NSMenuItem(title: "(없음)", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            historyMenu.addItem(empty)
+            historyRows.append(StatusMenuRow(title: "아직 변환한 수식이 없습니다", style: .muted, isEnabled: false))
         } else {
             for (index, latex) in history.enumerated() {
-                let title = latex.count > 60 ? String(latex.prefix(60)) + "…" : latex
-                let item = NSMenuItem(title: title, action: #selector(copyHistoryAction(_:)), keyEquivalent: "")
-                item.target = self
-                item.tag = index
-                item.toolTip = latex
-                historyMenu.addItem(item)
+                let row = StatusMenuRow(title: latex, trailing: nil, onActivate: { [weak self] in
+                    self?.copyHistory(index)
+                })
+                historyRows.append(row)
             }
         }
-        historyItem.submenu = historyMenu
-        menu.addItem(historyItem)
 
-        menu.addItem(.separator())
-
+        var work: [StatusMenuRow] = [
+            StatusMenuRow(title: "최근 변환",
+                          badge: history.isEmpty ? nil : String(history.count),
+                          submenu: historyRows),
+        ]
         if let report = UpdateScheduler.shared.lastReport, report.canApply {
-            let updateItem = NSMenuItem(title: "업데이트: " + report.summary,
-                                        action: #selector(applyUpdateAction),
-                                        keyEquivalent: "")
-            updateItem.target = self
-            updateItem.toolTip = "저장소를 fast-forward 하고 다시 빌드해 /Applications 를 교체한 뒤 앱을 재실행합니다 (로컬 수정이 있으면 중단)"
-            menu.addItem(updateItem)
+            work.append(StatusMenuRow(title: "업데이트 적용",
+                                      subtitle: report.summary,
+                                      style: .accent,
+                                      onActivate: { [weak self] in self?.applyUpdateAction() }))
         } else {
-            let checkItem = NSMenuItem(title: "업데이트 확인", action: #selector(checkUpdateAction), keyEquivalent: "")
-            checkItem.target = self
-            checkItem.toolTip = settings.updateLastSummary
-            menu.addItem(checkItem)
+            let summary = settings.updateLastSummary
+            work.append(StatusMenuRow(title: "업데이트 확인",
+                                      subtitle: summary.isEmpty ? nil : summary,
+                                      onActivate: { [weak self] in self?.checkUpdateAction() }))
         }
+        work.append(StatusMenuRow(title: "업데이트 로그 열기",
+                                  onActivate: { [weak self] in self?.openUpdateLogAction() }))
+        groups.append(work)
 
-        let updateLogItem = NSMenuItem(title: "업데이트 로그 열기", action: #selector(openUpdateLogAction), keyEquivalent: "")
-        updateLogItem.target = self
-        updateLogItem.toolTip = "fast-forward → 재빌드 → 설치 과정이 ~/Library/Logs/LaTeXSnip-update.log 에 남습니다"
-        menu.addItem(updateLogItem)
+        let trusted = ScreenCapture.isTrusted
+        groups.append([
+            StatusMenuRow(title: "설정", trailing: "\u{2318},", onActivate: { [weak self] in self?.openSettingsAction() }),
+            StatusMenuRow(title: "화면 기록 권한",
+                          subtitle: trusted ? "허용됨" : "꺼짐 — 켠 뒤 다시 실행하세요",
+                          style: trusted ? .muted : .danger,
+                          onActivate: { [weak self] in self?.permissionAction() }),
+            StatusMenuRow(title: "권한 확인 후 재시작", onActivate: { [weak self] in self?.confirmPermissionAndRelaunch() }),
+            StatusMenuRow(title: "권한 초기화(tccutil) 후 재시작", onActivate: { [weak self] in self?.resetPermissionAndRelaunch() }),
+            StatusMenuRow(title: "로그 열기", onActivate: { [weak self] in self?.showLogAction() }),
+        ])
 
-        let settingsItem = NSMenuItem(title: "설정…", action: #selector(openSettingsAction), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
+        groups.append([
+            StatusMenuRow(title: "종료", trailing: "\u{2318}Q", style: .muted, onActivate: { NSApp.terminate(nil) }),
+        ])
+        return groups
+    }
 
-        let permissionTitle = ScreenCapture.isTrusted ? "화면 기록 권한: 허용됨" : "⚠️ 화면 기록 권한: 꺼짐 — 요청하기"
-        let permissionItem = NSMenuItem(title: permissionTitle, action: #selector(permissionAction), keyEquivalent: "")
-        permissionItem.target = self
-        menu.addItem(permissionItem)
-
-        let restartItem = NSMenuItem(title: "권한 확인 후 재시작", action: #selector(confirmPermissionAndRelaunch), keyEquivalent: "")
-        restartItem.target = self
-        if Diagnostics.isAdHocPinnedToCdhash() {
-            restartItem.toolTip = "이 빌드는 ad-hoc 서명이라 재빌드할 때마다 권한이 초기화됩니다 (scripts/build-app.sh가 서명 인증서를 자동 사용)"
-        }
-        menu.addItem(restartItem)
-
-        let resetItem = NSMenuItem(title: "권한 초기화(tccutil) 후 재시작", action: #selector(resetPermissionAndRelaunch), keyEquivalent: "")
-        resetItem.target = self
-        menu.addItem(resetItem)
-
-        let logItem = NSMenuItem(title: "로그 열기", action: #selector(showLogAction), keyEquivalent: "")
-        logItem.target = self
-        menu.addItem(logItem)
-
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(title: "종료", action: #selector(quitAction), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
+    private func copyHistory(_ index: Int) {
+        let history = settings.history
+        guard index >= 0, index < history.count else { return }
+        Clipboard.copy(history[index])
     }
 
     /// Periodic git check. It only reports unless the user turned auto-update
@@ -282,12 +292,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     @objc private func previewLastAction() {
         SnipController.shared.showLastPreview()
-    }
-
-    @objc private func copyHistoryAction(_ sender: NSMenuItem) {
-        let history = settings.history
-        guard sender.tag >= 0, sender.tag < history.count else { return }
-        Clipboard.copy(history[sender.tag])
     }
 
     @objc private func checkUpdateAction() {

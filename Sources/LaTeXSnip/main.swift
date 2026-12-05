@@ -28,6 +28,24 @@ func printErr(_ string: String) {
     FileHandle.standardError.write(Data((string + "\n").utf8))
 }
 
+func findScrollView(in view: NSView) -> NSScrollView? {
+    if let scroll = view as? NSScrollView { return scroll }
+    for subview in view.subviews {
+        if let found = findScrollView(in: subview) { return found }
+    }
+    return nil
+}
+
+/// Renders a view to a PNG. Used by the demo modes so the custom surfaces can
+/// be reviewed as images without needing screen-recording permission.
+func writeViewSnapshot(_ view: NSView, to path: String) -> Bool {
+    guard view.bounds.width > 0, view.bounds.height > 0,
+          let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    guard let data = rep.representation(using: .png, properties: [:]) else { return false }
+    return (try? data.write(to: URL(fileURLWithPath: path))) != nil
+}
+
 let usage = """
 LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니다.
 
@@ -213,15 +231,83 @@ if arguments.contains("--selftest") {
 }
 
 if arguments.contains("--demo-settings") {
-    // Smoke test for the settings window after it gained the recognition
-    // switches: open it, let it lay out, close it.
+    // Opens the settings window; with --snapshot it also writes a PNG so the
+    // custom chrome and controls can be reviewed without screen recording.
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let controller = SettingsWindowController()
     controller.showWindow(nil)
-    Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { _ in
-        printOut("demo-settings: window opened without crashing")
-        exit(0)
+    Timer.scheduledTimer(withTimeInterval: 1.0, repeats: false) { _ in
+        // --scroll-bottom renders the lower half of the form (업데이트 section).
+        if arguments.contains("--scroll-bottom"),
+           let view = controller.window?.contentView,
+           let scroll = findScrollView(in: view),
+           let document = scroll.documentView {
+            let bottom = max(0, document.frame.height - scroll.contentView.bounds.height)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { _ in
+            var note = ""
+            if let path = value(for: "--snapshot", in: arguments),
+               let view = controller.window?.contentView {
+                let ok = writeViewSnapshot(view, to: path)
+                note = ok ? " snapshot=\(path)" : " snapshot=failed"
+            }
+            printOut("demo-settings: window opened without crashing" + note)
+            exit(0)
+        }
+    }
+    app.run()
+}
+
+if arguments.contains("--demo-menu") {
+    // Renders the status dropdown with representative rows so the panel can be
+    // reviewed (and screenshotted) without clicking the menu bar.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let header = StatusMenuHeader(title: "수식 캡처",
+                                  subtitle: "마지막 결과 · \\frac{-b \\pm \\sqrt{b^{2}-4ac}}{2a}",
+                                  keys: ["\u{2318}", "\u{21E7}", "X"])
+    let historyRows = ["\\mathbf{x}_{i}^{t}", "2^{n_{k}}", "e^{x^{2}}"].map { StatusMenuRow(title: $0) }
+    let groups: [[StatusMenuRow]] = [
+        [StatusMenuRow(title: "마지막 결과 복사", subtitle: "\\frac{-b \\pm \\sqrt{b^{2}-4ac}}{2a}"),
+         StatusMenuRow(title: "마지막 결과 미리보기", trailing: "P")],
+        [StatusMenuRow(title: "최근 변환", badge: "3", submenu: historyRows),
+         StatusMenuRow(title: "업데이트 확인", subtitle: "최신 상태입니다 (e6868fe)"),
+         StatusMenuRow(title: "업데이트 로그 열기")],
+        [StatusMenuRow(title: "설정", trailing: "\u{2318},"),
+         StatusMenuRow(title: "화면 기록 권한", subtitle: "허용됨", style: .muted),
+         StatusMenuRow(title: "권한 확인 후 재시작"),
+         StatusMenuRow(title: "권한 초기화(tccutil) 후 재시작"),
+         StatusMenuRow(title: "로그 열기")],
+        [StatusMenuRow(title: "종료", trailing: "\u{2318}Q", style: .muted)],
+    ]
+    let content = StatusMenuContent(header: header, groups: groups,
+                                    footer: "LaTeXSnip 0.1.0 · 단축키와 엔진은 설정에서 바꿉니다")
+    let height = content.fittingHeight()
+    content.frame = NSRect(x: 0, y: 0, width: Brand.Metric.menuWidth, height: height)
+
+    let window = StatusMenuWindow(contentRect: content.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.contentView = content
+    Brand.enforceDark(window)
+    let stay = Double(value(for: "--stay", in: arguments) ?? "0.5") ?? 0.5
+    let screenFrame = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    window.setFrameOrigin(NSPoint(x: screenFrame.midX - content.frame.width / 2,
+                                  y: screenFrame.midY - content.frame.height / 2))
+    window.orderFront(nil)
+
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        content.layoutSubtreeIfNeeded()
+        var note = ""
+        if let path = value(for: "--snapshot", in: arguments) {
+            let ok = writeViewSnapshot(content, to: path)
+            note = ok ? " snapshot=\(path)" : " snapshot=failed"
+        }
+        printOut("demo-menu: \(Int(Brand.Metric.menuWidth))x\(Int(height)) window=\(window.frame)" + note)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, stay - 0.5)) { exit(0) }
     }
     app.run()
 }

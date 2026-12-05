@@ -4,18 +4,67 @@ public extension Notification.Name {
     static let latexSnipHotKeyChanged = Notification.Name("LatexSnipHotKeyChanged")
 }
 
+// MARK: - Window
+
+/// Borderless window with our own chrome: the panel, header and close button
+/// are drawn by the app, not by AppKit's titled window.
+final class SettingsWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    /// Esc closes the panel, like every other sheet.
+    override func cancelOperation(_ sender: Any?) {
+        close()
+    }
+}
+
 final class SettingsWindowController: NSWindowController {
+
+    // Held so the content controller outlives the window.
+    private var contentController: SettingsViewController?
 
     convenience init() {
         let controller = SettingsViewController()
-        let window = NSWindow(contentViewController: controller)
-        window.title = "LaTeXSnip 설정"
-        window.styleMask = [.titled, .closable]
+        _ = controller.view
+        let size = NSSize(width: Brand.Metric.settingsWidth, height: Brand.Metric.settingsHeight)
+        let window = SettingsWindow(contentRect: NSRect(origin: .zero, size: size),
+                                    styleMask: [.borderless],
+                                    backing: .buffered,
+                                    defer: false)
+
+        // The window gets a plain, fixed-size host view. Handing the window an
+        // Auto Layout-managed content view makes AppKit shrink a borderless
+        // window to the form's minimum width on every layout pass; the panel is
+        // a fixed sheet, so it is pinned to the host instead.
+        let host = NSView(frame: NSRect(origin: .zero, size: size))
+        host.autoresizingMask = [.width, .height]
+        controller.view.translatesAutoresizingMaskIntoConstraints = true
+        controller.view.frame = host.bounds
+        controller.view.autoresizingMask = [.width, .height]
+        host.addSubview(controller.view)
+        window.contentView = host
         window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.isMovableByWindowBackground = true
+        window.minSize = NSSize(width: 640, height: 520)
+        window.title = "LaTeXSnip 설정"
+        Brand.enforceDark(window)
         window.center()
         self.init(window: window)
+        contentController = controller
+    }
+
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        window?.center()
+        window?.makeKeyAndOrderFront(sender)
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
+
+// MARK: - Settings
 
 final class SettingsViewController: NSViewController {
     private let settings: SettingsStore
@@ -31,204 +80,452 @@ final class SettingsViewController: NSViewController {
     /// Exposed so a test can exercise the same path the Save button uses.
     func saveForTesting() { save() }
 
-    private let backendPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    // Controls. The nested `field`/`popup` names are what the rest of the class
+    // (and the tests) read values from.
+    private let engineSegment = BrandSegmented(items: ["Apple 온디바이스", "OpenAI API", "Codex CLI"])
     private let codexPathField = NSTextField()
     private let modelField = NSTextField()
     private let baseURLField = NSTextField()
     private let apiKeyField = NSSecureTextField()
-    private let promptView = NSTextView()
-    private let recorder = HotKeyRecorderView()
-    private let verifyCheck = NSButton(checkboxWithTitle: "두 번 읽어 교차 확인 (느려지지만 지어낸 내용을 잡습니다)", target: nil, action: nil)
-    private let scaleCheck = NSButton(checkboxWithTitle: "읽기 전에 2배 확대 (작은 아래첨자·굵은 글씨)", target: nil, action: nil)
-    private let nestedCheck = NSButton(checkboxWithTitle: "첨자·위첨자 재읽기 (d^{e^{f}}, T^{k^{l}} 같은 중첩 복구)", target: nil, action: nil)
-    private let fracCheck = NSButton(checkboxWithTitle: "중첩 분수는 그림에서 다시 조립", target: nil, action: nil)
-    private let boldCheck = NSButton(checkboxWithTitle: "획 두께로 굵은 글씨(\\mathbf) 복구", target: nil, action: nil)
-    private let accentCheck = NSButton(checkboxWithTitle: "그림에 없는 악센트(\\(\\dot 등) 제거", target: nil, action: nil)
-    private let warmupCheck = NSButton(checkboxWithTitle: "시작할 때 모델 미리 데우기 (첫 캡처가 빨라집니다)", target: nil, action: nil)
+    private let promptArea = BrandTextArea(height: 128)
+    private let recorder = BrandHotKeyRecorder()
+    private let verifyCheck = BrandSwitch(title: "두 번 읽어 교차 확인",
+                                          subtitle: "반전 이미지로 한 번 더 읽어 지어낸 내용을 잡습니다 (느려짐)")
+    private let scaleCheck = BrandSwitch(title: "읽기 전에 2배 확대",
+                                         subtitle: "작은 아래첨자와 굵은 글씨를 살립니다")
+    private let nestedCheck = BrandSwitch(title: "첨자·위첨자 재읽기",
+                                          subtitle: "d^{e^{f}}, T^{k^{l}} 같은 중첩을 복구합니다")
+    private let fracCheck = BrandSwitch(title: "중첩 분수는 그림에서 다시 조립",
+                                        subtitle: "분수 안의 분수를 원본 그림 기준으로 정리합니다")
+    private let boldCheck = BrandSwitch(title: "획 두께로 굵은 글씨 복구",
+                                        subtitle: "그림의 획 두께로 \\mathbf 을 되살립니다")
+    private let accentCheck = BrandSwitch(title: "그림에 없는 악센트 제거",
+                                          subtitle: "\\(\\dot 등) 모델이 덧붙인 악센트를 지웁니다")
+    private let warmupCheck = BrandSwitch(title: "시작할 때 모델 미리 데우기",
+                                          subtitle: "첫 캡처가 빨라집니다")
     private let statusLabel = NSTextField(labelWithString: "")
     private let updateRepoField = NSTextField()
     private let updateRemoteField = NSTextField()
-    private let updateCheckCheck = NSButton(checkboxWithTitle: "주기적으로 원격에 새 커밋 확인 (git fetch 만)", target: nil, action: nil)
-    private let updateApplyCheck = NSButton(checkboxWithTitle: "자동 업데이트 (새 커밋이 있으면 다시 빌드해 앱 재실행)", target: nil, action: nil)
-    private let updateIntervalPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let updateCheckCheck = BrandSwitch(title: "주기적으로 원격에 새 커밋 확인",
+                                               subtitle: "git fetch 만 하고 바로 반영하지는 않습니다")
+    private let updateApplyCheck = BrandSwitch(title: "자동 업데이트",
+                                               subtitle: "새 커밋이 있으면 다시 빌드해 앱을 재실행합니다")
+    private let updateIntervalPopup = BrandPopUp(frame: .zero, pullsDown: false)
     private let updateStatusLabel = NSTextField(labelWithString: "")
+    private let permissionPill = BrandPill()
+    private let engineHint = NSTextField(labelWithString: "")
+    private let footerStatus = NSTextField(labelWithString: "")
     /// Minutes; index-matched with the popup titles below.
     private let updateIntervals = [1, 15, 60, 360, 1440]
     private let updateIntervalTitles = ["1분", "15분", "1시간", "6시간", "1일"]
 
+    private var codexRow: NSView?
+    private var openAIRows: [NSView] = []
+
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 700))
+        let panel = BrandPanelBackground(frame: NSRect(x: 0, y: 0,
+                                                      width: Brand.Metric.settingsWidth,
+                                                      height: Brand.Metric.settingsHeight))
+        panel.wantsLayer = true
+        panel.layer?.cornerRadius = Brand.Metric.panelRadius
+        panel.layer?.masksToBounds = true
+        preferredContentSize = NSSize(width: Brand.Metric.settingsWidth, height: Brand.Metric.settingsHeight)
+        panel.translatesAutoresizingMaskIntoConstraints = true
+        panel.autoresizingMask = [.width, .height]
+        view = panel
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        Brand.enforceDark(view)
         buildUI()
         loadValues()
     }
 
-    private func label(_ text: String) -> NSTextField {
+    override func cancelOperation(_ sender: Any?) {
+        view.window?.close()
+    }
+
+    // MARK: - Building blocks
+
+    private func titleLabel(_ text: String, font: NSFont = Brand.Font.body(12), color: NSColor = Brand.textMuted) -> NSTextField {
         let field = NSTextField(labelWithString: text)
-        field.alignment = .right
-        field.font = .systemFont(ofSize: 12)
-        field.textColor = .secondaryLabelColor
+        field.font = font
+        field.textColor = color
+        field.alignment = .left
         field.translatesAutoresizingMaskIntoConstraints = false
-        field.widthAnchor.constraint(equalToConstant: 96).isActive = true
         return field
     }
 
-    private func row(_ title: String, _ control: NSView) -> NSStackView {
-        let stack = NSStackView(views: [label(title), control])
-        stack.orientation = .horizontal
-        stack.spacing = 10
-        stack.alignment = .firstBaseline
-        return stack
+    private func horizontalRow(label: String,
+                               control: NSView,
+                               labelWidth: CGFloat = 104,
+                               stretch: Bool = true) -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let labelView = titleLabel(label)
+        labelView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(labelView)
+        container.addSubview(control)
+        var constraints: [NSLayoutConstraint] = [
+            labelView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            labelView.widthAnchor.constraint(equalToConstant: labelWidth),
+            labelView.topAnchor.constraint(equalTo: container.topAnchor, constant: 7),
+            control.leadingAnchor.constraint(equalTo: labelView.trailingAnchor, constant: 12),
+            control.topAnchor.constraint(equalTo: container.topAnchor),
+            control.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor),
+        ]
+        if stretch {
+            constraints.append(control.trailingAnchor.constraint(equalTo: container.trailingAnchor))
+        } else {
+            constraints.append(control.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor))
+        }
+        NSLayoutConstraint.activate(constraints)
+        return container
     }
 
-    private func buildUI() {
-        backendPopup.removeAllItems()
-        backendPopup.addItems(withTitles: RecognizerBackend.allCases.map { $0.title })
-        backendPopup.target = self
-        backendPopup.action = #selector(backendChanged)
+    private func fieldRow(_ label: String, _ box: BrandFieldBox, stretch: Bool = true) -> NSView {
+        horizontalRow(label: label, control: box, stretch: stretch)
+    }
 
-        codexPathField.placeholderString = "/opt/homebrew/bin/codex"
-        modelField.placeholderString = "gpt-4.1-mini"
-        baseURLField.placeholderString = "https://api.openai.com/v1"
-        apiKeyField.placeholderString = "sk-..."
+    private func sectionHeader(_ text: String) -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let tick = NSView()
+        tick.wantsLayer = true
+        tick.layer?.backgroundColor = Brand.accentAlpha(0.85).cgColor
+        tick.layer?.cornerRadius = 1.5
+        tick.translatesAutoresizingMaskIntoConstraints = false
+        let label = titleLabel(text, font: Brand.Font.section(), color: Brand.textFaint)
+        container.addSubview(tick)
+        container.addSubview(label)
+        NSLayoutConstraint.activate([
+            tick.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 2),
+            tick.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+            tick.widthAnchor.constraint(equalToConstant: 3),
+            tick.heightAnchor.constraint(equalToConstant: 11),
+            label.leadingAnchor.constraint(equalTo: tick.trailingAnchor, constant: 8),
+            label.topAnchor.constraint(equalTo: container.topAnchor),
+            label.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
+        ])
+        return container
+    }
+
+    private func card(_ rows: [NSView], spacing: CGFloat = 10) -> BrandCard {
+        let card = BrandCard()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        let stack = NSStackView(views: rows)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = spacing
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: Brand.Metric.cardPadding),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -Brand.Metric.cardPadding),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: Brand.Metric.cardPadding),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -Brand.Metric.cardPadding),
+        ])
+        for row in rows {
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        return card
+    }
+
+    private func fieldBox(_ field: NSTextField, placeholder: String) -> BrandFieldBox {
+        let box = BrandFieldBox(field: field)
+        box.placeholder = placeholder
+        return box
+    }
+
+    private func divider() -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let line = BrandHairline()
+        line.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(line)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            line.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
+            line.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
+        ])
+        return container
+    }
+
+    // MARK: - UI
+
+    private func buildUI() {
+        engineSegment.onSelectionChanged = { [weak self] _ in self?.updateFieldStates() }
+        engineSegment.translatesAutoresizingMaskIntoConstraints = false
+        engineSegment.heightAnchor.constraint(equalToConstant: 32).isActive = true
+
         for field in [codexPathField, modelField, baseURLField, apiKeyField] {
             field.translatesAutoresizingMaskIntoConstraints = false
-            field.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
         }
+        let codexBox = fieldBox(codexPathField, placeholder: "/opt/homebrew/bin/codex")
+        let modelBox = fieldBox(modelField, placeholder: "gpt-4.1-mini")
+        let baseURLBox = fieldBox(baseURLField, placeholder: "https://api.openai.com/v1")
+        let apiKeyBox = fieldBox(apiKeyField, placeholder: "sk-…")
+        apiKeyBox.heightAnchor.constraint(equalToConstant: Brand.Metric.controlHeight).isActive = true
 
-        let promptScroll = NSScrollView()
-        promptScroll.hasVerticalScroller = true
-        promptScroll.borderType = .bezelBorder
-        promptScroll.translatesAutoresizingMaskIntoConstraints = false
-        promptScroll.heightAnchor.constraint(equalToConstant: 96).isActive = true
-        promptView.isRichText = false
-        promptView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        promptView.autoresizingMask = [.width]
-        promptView.isVerticallyResizable = true
-        promptScroll.documentView = promptView
+        promptArea.translatesAutoresizingMaskIntoConstraints = false
 
         recorder.translatesAutoresizingMaskIntoConstraints = false
-        recorder.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        recorder.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        recorder.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        recorder.widthAnchor.constraint(equalToConstant: 240).isActive = true
 
-        let saveButton = NSButton(title: "저장", target: self, action: #selector(save))
-        saveButton.bezelStyle = .rounded
-        saveButton.keyEquivalent = "\r"
-        let permissionButton = NSButton(title: "화면 기록 권한 요청", target: self, action: #selector(requestPermission))
-        permissionButton.bezelStyle = .rounded
-        let logButton = NSButton(title: "로그 열기", target: self, action: #selector(openLog))
-        logButton.bezelStyle = .rounded
-        let resetButton = NSButton(title: "기본값으로", target: self, action: #selector(resetDefaults))
-        resetButton.bezelStyle = .rounded
+        engineHint.font = Brand.Font.caption(11)
+        engineHint.textColor = Brand.textFaint
+        engineHint.lineBreakMode = .byWordWrapping
+        engineHint.maximumNumberOfLines = 3
+        engineHint.preferredMaxLayoutWidth = 560
 
-        statusLabel.font = .systemFont(ofSize: 11)
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.lineBreakMode = .byWordWrapping
-        statusLabel.maximumNumberOfLines = 3
-        statusLabel.preferredMaxLayoutWidth = 520
+        // 인식 엔진
+        codexRow = fieldRow("codex 경로", codexBox)
+        let modelRow = fieldRow("모델", modelBox)
+        let baseURLRow = fieldRow("Base URL", baseURLBox)
+        let apiKeyRow = fieldRow("API 키", apiKeyBox)
+        openAIRows = [modelRow, baseURLRow, apiKeyRow]
 
-        let buttonRow = NSStackView(views: [saveButton, permissionButton, logButton, resetButton])
-        buttonRow.orientation = .horizontal
-        buttonRow.spacing = 8
+        let engineRows = [horizontalRow(label: "엔진", control: engineSegment),
+                          codexRow!,
+                          modelRow,
+                          baseURLRow,
+                          apiKeyRow,
+                          horizontalRow(label: "프롬프트", control: promptArea),
+                          engineHint]
 
-        var hintText = "기본은 기기 내 Apple 온디바이스 모델입니다(네트워크 전송 없음, 수식 정확도 높음). 최고 정확도가 필요할 때만 Codex/OpenAI를 직접 선택하세요."
-        if !AppleModelStatus.isAvailable {
-            hintText = "⚠️ Apple Intelligence가 꺼져 있어 온디바이스 인식이 동작하지 않습니다. 시스템 설정 > Apple Intelligence 및 Siri 에서 켜거나, Codex/OpenAI를 선택하세요. (" + AppleModelStatus.detail + ")"
+        // 단축키
+        let recorderHint = BrandHintLabel("칸을 클릭한 뒤 원하는 조합을 누르세요. 화면 어디서든 이 키로 캡처가 시작됩니다.")
+        let hotKeyRow = horizontalRow(label: "수식 캡처", control: recorder, stretch: false)
+        let hotKeyRows = [hotKeyRow, recorderHint]
+
+        // 인식 동작
+        var switchRows: [NSView] = []
+        for (index, toggle) in [verifyCheck, scaleCheck, nestedCheck, fracCheck, boldCheck, accentCheck, warmupCheck].enumerated() {
+            if index > 0 { switchRows.append(divider()) }
+            toggle.target = self
+            toggle.action = nil
+            switchRows.append(toggle)
         }
-        let hint = NSTextField(labelWithString: hintText)
-        hint.font = .systemFont(ofSize: 11)
-        hint.textColor = .tertiaryLabelColor
-        hint.lineBreakMode = .byWordWrapping
-        hint.maximumNumberOfLines = 3
-        hint.preferredMaxLayoutWidth = 520
 
-        let advanced = NSStackView(views: [verifyCheck, scaleCheck, nestedCheck, fracCheck, boldCheck, accentCheck, warmupCheck])
-        advanced.orientation = .vertical
-        advanced.alignment = .leading
-        advanced.spacing = 6
-
-        updateRepoField.placeholderString = "~/Projects/latex-snip (비우면 빌드할 때 넣은 경로)"
+        // 업데이트
         updateRepoField.translatesAutoresizingMaskIntoConstraints = false
-        updateRepoField.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
-        updateRemoteField.placeholderString = "origin"
         updateRemoteField.translatesAutoresizingMaskIntoConstraints = false
-        updateRemoteField.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        let repoBox = fieldBox(updateRepoField, placeholder: "~/Projects/latex-snip (비우면 빌드할 때 넣은 경로)")
+        let remoteBox = fieldBox(updateRemoteField, placeholder: "origin")
+        remoteBox.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        updateRemoteField.widthAnchor.constraint(equalToConstant: 138).isActive = true
+
         updateIntervalPopup.removeAllItems()
         updateIntervalPopup.addItems(withTitles: updateIntervalTitles)
+        updateIntervalPopup.translatesAutoresizingMaskIntoConstraints = false
+
         updateCheckCheck.target = self
         updateCheckCheck.action = #selector(updateChecksToggled)
         updateApplyCheck.target = self
         updateApplyCheck.action = #selector(updateChecksToggled)
-        updateStatusLabel.font = .systemFont(ofSize: 11)
-        updateStatusLabel.textColor = .secondaryLabelColor
+
+        updateStatusLabel.font = Brand.Font.caption(11)
+        updateStatusLabel.textColor = Brand.textFaint
         updateStatusLabel.lineBreakMode = .byWordWrapping
         updateStatusLabel.maximumNumberOfLines = 3
-        updateStatusLabel.preferredMaxLayoutWidth = 520
+        updateStatusLabel.preferredMaxLayoutWidth = 560
 
-        let updateNowButton = NSButton(title: "지금 확인", target: self, action: #selector(checkUpdateNow))
-        updateNowButton.bezelStyle = .rounded
-        let updateSection = NSStackView(views: [updateCheckCheck, updateApplyCheck, updateNowButton])
-        updateSection.orientation = .vertical
-        updateSection.alignment = .leading
-        updateSection.spacing = 6
+        let checkNowButton = BrandButton(title: "지금 확인", weight: .secondary, target: self, action: #selector(checkUpdateNow))
+        let updateButtonRow = NSStackView(views: [checkNowButton])
+        updateButtonRow.orientation = .horizontal
+        updateButtonRow.alignment = .leading
 
-        let stack = NSStackView(views: [
-            row("인식 엔진", backendPopup),
-            row("codex 경로", codexPathField),
-            row("모델", modelField),
-            row("Base URL", baseURLField),
-            row("API 키", apiKeyField),
-            row("단축키", recorder),
-            row("프롬프트", promptScroll),
-            row("인식", advanced),
-            row("업데이트 소스", updateRepoField),
-            row("원격", updateRemoteField),
-            row("확인 주기", updateIntervalPopup),
-            row("업데이트", updateSection),
-            buttonRow,
-            hint,
+        let updateRows: [NSView] = [
+            fieldRow("저장소 경로", repoBox),
+            fieldRow("원격", remoteBox, stretch: false),
+            horizontalRow(label: "확인 주기", control: updateIntervalPopup, stretch: false),
+            divider(),
+            updateCheckCheck,
+            divider(),
+            updateApplyCheck,
             updateStatusLabel,
-            statusLabel,
-        ])
+            updateButtonRow,
+        ]
+
+        // Footer
+        let resetButton = BrandButton(title: "기본값으로", weight: .ghost, target: self, action: #selector(resetDefaults))
+        let logButton = BrandButton(title: "로그 열기", weight: .ghost, target: self, action: #selector(openLog))
+        let permissionButton = BrandButton(title: "화면 기록 권한", weight: .secondary, target: self, action: #selector(requestPermission))
+        let saveButton = BrandButton(title: "저장", weight: .primary, target: self, action: #selector(save))
+
+        let footerButtons = NSStackView(views: [resetButton, logButton, permissionButton, saveButton])
+        footerButtons.orientation = .horizontal
+        footerButtons.spacing = 8
+        footerButtons.translatesAutoresizingMaskIntoConstraints = false
+
+        permissionPill.translatesAutoresizingMaskIntoConstraints = false
+        footerStatus.font = Brand.Font.caption(11)
+        footerStatus.textColor = Brand.textFaint
+        footerStatus.translatesAutoresizingMaskIntoConstraints = false
+
+        statusLabel.isHidden = true
+
+        // Assemble.
+        let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 12
+        stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        // The window is fixed size and the form keeps growing, so the form
-        // scrolls instead of running off the bottom edge.
-        let content = NSView()
+        let sections: [(String, [NSView])] = [
+            ("인식 엔진", engineRows),
+            ("단축키", hotKeyRows),
+            ("인식 동작", switchRows),
+            ("업데이트", updateRows),
+        ]
+        for (title, rows) in sections {
+            let header = sectionHeader(title)
+            stack.addArrangedSubview(header)
+            header.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            let body = card(rows)
+            stack.addArrangedSubview(body)
+            body.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            stack.setCustomSpacing(8, after: header)
+        }
+
+        let content = FlippedContainer()
         content.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            // The sheet's width is fixed; pinning the form keeps AppKit from
+            // shrinking the window to the form's narrowest fitting width.
+            stack.widthAnchor.constraint(equalToConstant: Brand.Metric.settingsWidth - 44),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+        ])
+
         let scroll = NSScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
         scroll.documentView = content
+        scroll.contentView.postsBoundsChangedNotifications = true
+
+        let header = buildHeader()
+        let footer = buildFooter(buttons: footerButtons)
+        view.addSubview(header)
         view.addSubview(scroll)
+        view.addSubview(footer)
         NSLayoutConstraint.activate([
+            header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            header.topAnchor.constraint(equalTo: view.topAnchor),
+            header.heightAnchor.constraint(equalToConstant: 66),
+
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: view.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor),
+            scroll.bottomAnchor.constraint(equalTo: footer.topAnchor),
             content.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
+
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            footer.heightAnchor.constraint(equalToConstant: 62),
         ])
     }
 
+    private func buildHeader() -> NSView {
+        let header = NSView()
+        header.translatesAutoresizingMaskIntoConstraints = false
+
+        let mark = BrandMarkView()
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        mark.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 30).isActive = true
+
+        let title = titleLabel("LaTeXSnip", font: Brand.Font.title(15), color: Brand.text)
+        let subtitle = titleLabel("화면 수식 → LaTeX", font: Brand.Font.caption(11), color: Brand.textFaint)
+
+        let titles = NSStackView(views: [title, subtitle])
+        titles.orientation = .vertical
+        titles.alignment = .leading
+        titles.spacing = 1
+        titles.translatesAutoresizingMaskIntoConstraints = false
+
+        let close = BrandButton(title: "✕", weight: .ghost, target: self, action: #selector(closeWindow))
+        close.translatesAutoresizingMaskIntoConstraints = false
+
+        header.addSubview(mark)
+        header.addSubview(titles)
+        header.addSubview(close)
+        let line = BrandHairline()
+        line.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(line)
+        NSLayoutConstraint.activate([
+            mark.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 22),
+            mark.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+
+            titles.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 10),
+            titles.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+
+            close.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -18),
+            close.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+
+            line.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            line.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+        ])
+        return header
+    }
+
+    private func buildFooter(buttons: NSStackView) -> NSView {
+        let footer = NSView()
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        let line = BrandHairline()
+        line.translatesAutoresizingMaskIntoConstraints = false
+        footer.addSubview(line)
+        footer.addSubview(permissionPill)
+        footer.addSubview(footerStatus)
+        footer.addSubview(buttons)
+
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: footer.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: footer.trailingAnchor),
+            line.topAnchor.constraint(equalTo: footer.topAnchor),
+
+            permissionPill.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 22),
+            permissionPill.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+
+            footerStatus.leadingAnchor.constraint(equalTo: permissionPill.trailingAnchor, constant: 10),
+            footerStatus.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            footerStatus.trailingAnchor.constraint(lessThanOrEqualTo: buttons.leadingAnchor, constant: -12),
+
+            buttons.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -22),
+            buttons.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+        ])
+        return footer
+    }
+
+    @objc private func closeWindow() {
+        view.window?.close()
+    }
+
+    // MARK: - Values
+
     private func loadValues() {
-        backendPopup.selectItem(at: RecognizerBackend.allCases.firstIndex(of: settings.backend) ?? 0)
+        if let index = RecognizerBackend.allCases.firstIndex(of: settings.backend) {
+            engineSegment.selectedIndex = index
+        }
         codexPathField.stringValue = settings.codexPath
         modelField.stringValue = settings.openAIModel
         baseURLField.stringValue = settings.openAIBaseURL
         apiKeyField.stringValue = settings.openAIKey
-        promptView.string = settings.prompt
+        promptArea.string = settings.prompt
         recorder.keyCode = settings.hotKeyCode
         recorder.modifiers = settings.hotKeyModifiers
         verifyCheck.state = settings.verifyRead ? .on : .off
@@ -251,8 +548,12 @@ final class SettingsViewController: NSViewController {
 
     private func updateStatus() {
         let trusted = ScreenCapture.isTrusted
+        permissionPill.text = trusted ? "화면 기록 허용됨" : "화면 기록 꺼짐"
+        permissionPill.color = trusted ? Brand.accent : Brand.danger
+        permissionPill.invalidateIntrinsicContentSize()
+        footerStatus.stringValue = trusted ? "" : "권한을 켠 뒤 앱을 다시 실행하세요"
+        footerStatus.textColor = Brand.danger
         statusLabel.stringValue = "화면 기록 권한: " + (trusted ? "허용됨" : "없음 — 권한을 켠 뒤 앱을 재실행하세요")
-        statusLabel.textColor = trusted ? .secondaryLabelColor : .systemRed
     }
 
     private func updateUpdateStatus() {
@@ -260,13 +561,13 @@ final class SettingsViewController: NSViewController {
         if let checked = settings.updateLastCheckedAt {
             let formatter = DateFormatter()
             formatter.dateFormat = "MM-dd HH:mm"
-            text += " (마지막 확인 " + formatter.string(from: checked) + ")"
+            text += " · " + formatter.string(from: checked) + " 확인"
         }
         if let source = UpdateScheduler.shared.source {
             let branch = source.branch.isEmpty ? "현재 브랜치" : source.branch
-            text += "\n소스: " + source.repoPath + " → " + source.remote + "/" + branch
+            text += "\n" + source.repoPath + " → " + source.remote + "/" + branch
         } else {
-            text += "\n소스: 찾지 못했습니다 — 저장소 경로를 지정하거나 저장소 안에서 다시 빌드하세요"
+            text += "\n소스를 찾지 못했습니다 — 저장소 경로를 지정하거나 저장소 안에서 다시 빌드하세요"
         }
         updateStatusLabel.stringValue = text
     }
@@ -303,25 +604,44 @@ final class SettingsViewController: NSViewController {
         }
     }
 
+    private func selectedBackend() -> RecognizerBackend {
+        let index = max(0, min(engineSegment.selectedIndex, RecognizerBackend.allCases.count - 1))
+        return RecognizerBackend.allCases[index]
+    }
+
+    /// Only the fields the chosen engine actually uses stay on screen.
     private func updateFieldStates() {
-        let backend = RecognizerBackend.allCases[max(0, backendPopup.indexOfSelectedItem)]
+        let backend = selectedBackend()
+        codexRow?.isHidden = backend != .codex
+        for row in openAIRows { row.isHidden = backend != .openai }
         codexPathField.isEnabled = backend == .codex
         modelField.isEnabled = backend == .openai
         baseURLField.isEnabled = backend == .openai
         apiKeyField.isEnabled = backend == .openai
+
+        var hintText = "기본은 기기 안에서 도는 Apple 모델입니다 — 이미지가 네트워크로 나가지 않습니다."
+        if backend == .applemodel, !AppleModelStatus.isAvailable {
+            hintText = "⚠️ Apple Intelligence가 꺼져 있어 온디바이스 인식이 동작하지 않습니다. 시스템 설정 > Apple Intelligence 및 Siri 에서 켜거나 다른 엔진을 고르세요. (" + AppleModelStatus.detail + ")"
+            engineHint.textColor = Brand.warn
+        } else if backend.usesExternalService {
+            hintText = "선택한 엔진은 수식 이미지를 네트워크로 보냅니다. 기본값으로 되돌리려면 위에서 Apple 온디바이스를 고르세요."
+            engineHint.textColor = Brand.textFaint
+        } else {
+            engineHint.textColor = Brand.textFaint
+        }
+        engineHint.stringValue = hintText
     }
 
-    @objc private func backendChanged() { updateFieldStates() }
+    // MARK: - Actions
 
     @objc private func save() {
-        if backendPopup.indexOfSelectedItem >= 0 {
-            settings.backend = RecognizerBackend.allCases[backendPopup.indexOfSelectedItem]
-        }
+        let index = max(0, min(engineSegment.selectedIndex, RecognizerBackend.allCases.count - 1))
+        settings.backend = RecognizerBackend.allCases[index]
         settings.codexPath = codexPathField.stringValue
         settings.openAIModel = modelField.stringValue
         settings.openAIBaseURL = baseURLField.stringValue
         settings.openAIKey = apiKeyField.stringValue
-        settings.prompt = promptView.string
+        settings.prompt = promptArea.string
         settings.hotKeyCode = recorder.keyCode
         settings.hotKeyModifiers = recorder.modifiers
         settings.verifyRead = verifyCheck.state == .on
@@ -364,77 +684,5 @@ final class SettingsViewController: NSViewController {
         settings.updateIntervalMinutes = 360
         loadValues()
         if settings === SettingsStore.shared { UpdateScheduler.shared.start() }
-    }
-}
-
-/// Captures a modifier+key combination for the global hot key.
-final class HotKeyRecorderView: NSView {
-    var keyCode: UInt32 = 37 { didSet { needsDisplay = true } }
-    var modifiers: UInt32 = HotKeyNames.cmd | HotKeyNames.option | HotKeyNames.control { didSet { needsDisplay = true } }
-
-    private var recording = false
-
-    override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-    override var focusRingMaskBounds: NSRect { bounds }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
-        recording = true
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
-        (recording ? NSColor.controlAccentColor.withAlphaComponent(0.15) : NSColor.quaternaryLabelColor.withAlphaComponent(0.25)).setFill()
-        path.fill()
-        (recording ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
-        path.lineWidth = 1
-        path.stroke()
-
-        let text: String
-        if recording {
-            text = "키를 누르세요 (Esc: 취소)"
-        } else {
-            text = HotKeyNames.describe(keyCode: keyCode, modifiers: modifiers)
-        }
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: recording ? NSColor.controlAccentColor : NSColor.labelColor,
-        ]
-        let size = text.size(withAttributes: attributes)
-        text.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
-                  withAttributes: attributes)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        guard recording else {
-            super.keyDown(with: event)
-            return
-        }
-        if event.keyCode == 53 {
-            recording = false
-            needsDisplay = true
-            return
-        }
-        var mask: UInt32 = 0
-        if event.modifierFlags.contains(.control) { mask |= HotKeyNames.control }
-        if event.modifierFlags.contains(.option) { mask |= HotKeyNames.option }
-        if event.modifierFlags.contains(.shift) { mask |= HotKeyNames.shift }
-        if event.modifierFlags.contains(.command) { mask |= HotKeyNames.cmd }
-        guard mask != 0 else {
-            NSSound.beep()
-            return
-        }
-        keyCode = UInt32(event.keyCode)
-        modifiers = mask
-        recording = false
-        needsDisplay = true
-    }
-
-    override func resignFirstResponder() -> Bool {
-        recording = false
-        needsDisplay = true
-        return true
     }
 }

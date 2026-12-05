@@ -140,7 +140,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 ## 사용
 
-메뉴 막대의 `∫` 아이콘에서:
+메뉴 막대의 `∫` 아이콘을 누르면 **앱이 직접 그린 드롭다운 패널**이 열립니다(NSMenu 가 아니라 네이비 글래스 패널 + 민트 강조, 마우스 호버·↑↓·Enter·Esc 지원):
 
 - **수식 캡처** — 단축키와 같은 동작
 - **최근 변환** — 지난 결과 다시 복사
@@ -207,6 +207,10 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     LaTeXSnip --demo-overlay formula.png --timeout 3
     LaTeXSnip --render out.png --latex "\frac{1}{2}"   # 미리보기 렌더러로 PNG 생성
     LaTeXSnip --demo-ui                              # 액션바/미리보기 패널 스모크 테스트
+    LaTeXSnip --demo-menu --snapshot menu.png        # 자체 메뉴 패널을 렌더해 PNG 로 저장
+    LaTeXSnip --demo-settings --snapshot s.png       # 자체 설정 창을 렌더해 PNG 로 저장
+    LaTeXSnip --demo-settings --scroll-bottom --snapshot s2.png   # 하단(업데이트) 구역까지
+    LaTeXSnip --demo-settings --scroll-bottom
     LaTeXSnip --permission | --selftest | --version | --help
     LaTeXSnip --backend applemodel|openai|codex --prompt "..."
     LaTeXSnip --recognize f.png --no-fix             # 근호 교정 끄고 원본 인식 확인
@@ -232,7 +236,10 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
     Sources/LaTeXSnip/
       main.swift              CLI 진입점 + 앱 부트스트랩
-      AppBootstrap.swift      메뉴 막대 아이콘, 메뉴, 권한 안내
+      AppBootstrap.swift      메뉴 막대 아이콘, 메뉴 상태 모델, 권한 안내
+      Brand.swift             자체 UI 토큰(색·타이포·패널·아이콘) + 카드/구분선
+      BrandControls.swift     커스텀 컨트롤(토글·세그먼트·필드·팝업·버튼·키캡)
+      StatusMenu.swift        자체 드롭다운 패널(행·호버·키보드·서브패널)
       SelectionOverlay.swift  화면별 오버레이 창 + 2-click 러버밴드
       Geometry.swift          포인트↔픽셀 변환 (순수 함수, 테스트 대상)
       Capture.swift           ScreenCaptureKit 캡처, PNG 인코딩/크롭
@@ -245,7 +252,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
       UpdateScheduler.swift   주기 확인 타이머 + 자동 업데이트 정책
       HotKey.swift            Carbon 전역 단축키
       HUD.swift               상태 버블
-      SettingsWindow.swift    설정 창 + 단축키 레코더
+      SettingsWindow.swift    설정 창(자체 크롬 + 카드 레이아웃) + 단축키 레코더
       Diagnostics.swift       cdhash/designated requirement 진단 (권한 문제 추적)
       SelectionActionBar.swift ✅ Proceed / 🔄 Retake / ❌ Cancel 바
       PreviewPanel.swift      복사 후 렌더 미리보기 패널
