@@ -120,10 +120,12 @@ public final class UpdateScheduler {
             Log.shared.write("update: apply refused (state=\(report.summary))")
             return
         }
-        isApplying = true
         let started = updater.applyInBackground(source: source)
-        isApplying = false
         if started {
+            // Latched until a later check no longer sees an applyable state:
+            // with a one-minute interval a second build must not start while
+            // scripts/update.sh is still running.
+            isApplying = true
             settings.updateLastSummary = "적용 시작: " + report.summary
             Log.shared.write("update: applying \(report.summary) via scripts/update.sh (repo=\(source.repoPath) log=~/Library/Logs/LaTeXSnip-update.log)")
         } else {

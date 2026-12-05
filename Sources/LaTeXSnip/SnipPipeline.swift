@@ -94,9 +94,7 @@ public enum SnipPipeline {
         let scale = max(1, SettingsStore.shared.recognizeScale)
         var latex = try await read(image, scale: scale, inverted: false, recognizer: recognizer)
         if SettingsStore.shared.fracFix { latex = await fractionReading(image, scale: scale, whole: latex, recognizer: recognizer) }
-        var nestFixes = 0
-        if SettingsStore.shared.nestFix { latex = await nestReading(image, scale: scale, whole: latex, recognizer: recognizer)
-        }
+        if SettingsStore.shared.nestFix { latex = await nestReading(image, scale: scale, whole: latex, recognizer: recognizer) }
         var tailFlips = 0
         if SettingsStore.shared.tailFix, ScriptTail.hasNestedScript(latex) {
             let outcome = await tailReading(image, scale: scale, whole: latex, recognizer: recognizer)
