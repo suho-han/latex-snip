@@ -259,7 +259,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
       MiniLatex.swift         미니 LaTeX 파서 (frac/sqrt/script/matrix/기호)
       MiniLatexRenderer.swift 미니 LaTeX → CGImage 레이아웃/렌더
       SelfTest.swift          --selftest
-    Tests/LaTeXSnipTests/     127개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그/업데이트)
+    Tests/LaTeXSnipTests/     141개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그/업데이트/파이프라인)
     scripts/                  build-app.sh, install.sh, update.sh, make-icon.sh, regress.sh, cask-verify.sh
     packaging/                cask 템플릿
 
