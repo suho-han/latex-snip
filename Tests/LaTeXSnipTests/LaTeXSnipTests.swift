@@ -61,6 +61,16 @@ final class LatexSanitizerTests: XCTestCase {
         XCTAssertFalse(LatexSanitizer.looksLikeProse("\\hat{y} = \\frac{1}{n}\\sum_{i} y_{i}"))
     }
 
+    /// The exact shape that was misread as a sentence in a real run: an array
+    /// of equations whose upright labels are two letters. Treating it as prose
+    /// skipped the clipboard write and a paste brought up the previous text.
+    func testLabeledMatrixEquationIsNotProse() {
+        let latex = "\\begin{array}{r l} &{\\mathbf{z}_{\\ell}^{\\prime} = \\mathrm{MS}(\\mathbf{x})} \\\\ &{\\mathbf{z}_{\\ell}^{\\prime\\prime} = \\mathrm{MS}(\\mathbf{y})} \\end{array}"
+        XCTAssertFalse(LatexSanitizer.looksLikeProse(latex))
+        XCTAssertFalse(LatexSanitizer.looksLikeProse("\\mathrm{MS}(\\mathbf{x}) = \\mathrm{ID}"))
+        XCTAssertFalse(LatexSanitizer.looksLikeProse("y = \\mathrm{ReLU}(\\mathbf{x})"))
+    }
+
     func testMathSpacingIsCompacted() {
         let raw = "\\mathbf{P} _ { i } ^ { \\{ p o s \\} } , \\mathbf{B} _ { i } ^ { \\{ p o s \\} } , \\mathbf{P} _ { i } ^ { \\{ n e g \\} } = \\mathcal{A} _ { i } ( \\hat { \\mathbf{P} } _ { i } , G ) ,"
         XCTAssertEqual(LatexSanitizer.sanitize(raw),
@@ -157,6 +167,14 @@ final class LatexSanitizerTests: XCTestCase {
 
 final class ClipboardTests: XCTestCase {
 
+    private func restorePasteboard(_ previous: String?) {
+        if let previous {
+            Clipboard.copy(previous)
+        } else {
+            NSPasteboard.general.clearContents()
+        }
+    }
+
     func testCopyAndRead() {
         let payload = "\\frac{1}{2} " + UUID().uuidString
         XCTAssertTrue(Clipboard.copy(payload))
@@ -165,6 +183,20 @@ final class ClipboardTests: XCTestCase {
 
     func testEmptyStringIsRejected() {
         XCTAssertFalse(Clipboard.copy(""))
+    }
+
+    /// A sentence-looking result still replaces the clipboard. Skipping the
+    /// write left the previous content in place, so a paste produced an
+    /// unrelated value — the bug a user reported as "다른 값이 복사됨".
+    func testProseLookingResultStillReplacesTheClipboard() {
+        let previous = Clipboard.read()
+        addTeardownBlock { self.restorePasteboard(previous) }
+        Clipboard.copy("previous value that must not survive")
+
+        let prose = "In this section we describe the dataset and the evaluation protocol"
+        XCTAssertTrue(LatexSanitizer.looksLikeProse(prose), "the fixture must still look like prose")
+        XCTAssertTrue(Clipboard.copy(prose))
+        XCTAssertEqual(Clipboard.read(), prose, "stale clipboard content survived the copy")
     }
 }
 

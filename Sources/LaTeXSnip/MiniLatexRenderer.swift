@@ -61,6 +61,8 @@ public enum MiniLatexRenderer {
     struct TextStyle: Equatable {
         var bold = false
         var script = false
+        /// \mathbb — mapped to the double-struck Unicode block at draw time.
+        var blackboard = false
         static let plain = TextStyle()
     }
 
@@ -105,6 +107,7 @@ public enum MiniLatexRenderer {
                          style: TextStyle = .plain) -> Laid {
         var text = text
         if style.script { text = MiniLatex.scriptVariant(text) }
+        if style.blackboard { text = MiniLatex.blackboardVariant(text) }
         guard !text.isEmpty else {
             return Laid(width: 0, ascent: 0, descent: 0, draw: { _, _ in })
         }
@@ -276,6 +279,9 @@ public enum MiniLatexRenderer {
                 inner.script = false
             case .italic:
                 break
+            case .blackboard:
+                inner.blackboard = true
+                inner.script = false
             }
             return layout(body, size: size, style: inner)
 

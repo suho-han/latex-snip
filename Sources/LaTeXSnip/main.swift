@@ -340,8 +340,10 @@ if arguments.contains("--demo-menu") {
 }
 
 if arguments.contains("--demo-ui") {
-    // Smoke test for the two new UI surfaces: the Proceed/Retake/Cancel bar and
-    // the rendered-LaTeX preview. They are shown for a couple of seconds.
+    // Smoke test for the UI surfaces a snip goes through: the selection hint
+    // drawn on the frozen screen, the 변환/다시 선택/취소 bar, and the rendered
+    // result preview. They are shown for a couple of seconds; --snapshot writes
+    // each surface to `path` (-actionbar / -hint / -preview suffixes).
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let latex = value(for: "--latex", in: arguments)
@@ -355,21 +357,55 @@ if arguments.contains("--demo-ui") {
         exit(0)
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-        if let path = value(for: "--snapshot", in: arguments),
-           let view = bar.contentView,
-           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-            view.cacheDisplay(in: view.bounds, to: rep)
-            if let data = rep.representation(using: .png, properties: [:]) {
-                try? data.write(to: URL(fileURLWithPath: path))
-                printOut("snapshot: \(path) \(rep.pixelsWide)x\(rep.pixelsHigh) alpha=\(rep.hasAlpha)")
+        if let path = value(for: "--snapshot", in: arguments) {
+            if let view = bar.contentView,
+               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                if let data = rep.representation(using: .png, properties: [:]) {
+                    let actionBarPath = path.replacingOccurrences(of: ".png", with: "-actionbar.png")
+                    try? data.write(to: URL(fileURLWithPath: actionBarPath))
+                    printOut("snapshot: \(actionBarPath) \(rep.pixelsWide)x\(rep.pixelsHigh) alpha=\(rep.hasAlpha)")
+                }
+            }
+            // The instruction the frozen screen shows before/while selecting.
+            let sample = Warmup.sampleImage()
+            let hintView = SelectionView(image: sample ?? CGContext(data: nil, width: 2, height: 2,
+                                                                   bitsPerComponent: 8, bytesPerRow: 0,
+                                                                   space: CGColorSpaceCreateDeviceRGB(),
+                                                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!,
+                                         viewSize: CGSize(width: 640, height: 140))
+            hintView.frame = CGRect(x: 0, y: 0, width: 640, height: 140)
+            if let rep = hintView.bitmapImageRepForCachingDisplay(in: hintView.bounds) {
+                hintView.cacheDisplay(in: hintView.bounds, to: rep)
+                if let data = rep.representation(using: .png, properties: [:]) {
+                    let hintPath = path.replacingOccurrences(of: ".png", with: "-hint.png")
+                    try? data.write(to: URL(fileURLWithPath: hintPath))
+                    printOut("snapshot: \(hintPath) \(rep.pixelsWide)x\(rep.pixelsHigh)")
+                }
             }
         }
         bar.hide()
         let preview = PreviewPanel()
-        preview.show(latex: latex, near: rect, on: screen, autoHideAfter: 2.5)
+        let copyState: PreviewPanel.CopyState = arguments.contains("--copy-failed") ? .failed : .copied
+        preview.show(latex: latex, near: rect, on: screen,
+                     note: arguments.contains("--prose") ? "문장으로 보입니다 — 그대로 복사했으니, 수식만 필요하면 다시 선택하세요" : nil,
+                     copyState: copyState,
+                     autoHideAfter: 2.5)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            if let path = value(for: "--snapshot", in: arguments),
+               let view = preview.contentView {
+                view.layoutSubtreeIfNeeded()
+                if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    if let data = rep.representation(using: .png, properties: [:]) {
+                        let previewPath = path.replacingOccurrences(of: ".png", with: "-preview.png")
+                        try? data.write(to: URL(fileURLWithPath: previewPath))
+                        printOut("snapshot: \(previewPath) \(rep.pixelsWide)x\(rep.pixelsHigh)")
+                    }
+                }
+            }
             preview.hide()
-            printOut("demo-ui: action bar + preview opened without crashing")
+            printOut("demo-ui: selection hint, action bar and preview opened without crashing")
             exit(0)
         }
     }
@@ -628,12 +664,24 @@ if let path = value(for: "--simulate-snip", in: arguments) {
         printErr("[latexsnip] simulated crop \(cropped.width)x\(cropped.height) from screen \(screenImage.width)x\(screenImage.height) (selection \(selection) @\(scale)x)")
         let recognizer = RecognizerFactory.make(settings: settings)
         let started = Date()
-        let result = runBlocking { try await SnipPipeline.recognize(png: png, recognizer: recognizer) }
+        // Same call the app makes, so the prose flag and the copy decision here
+        // are the ones a real snip takes.
+        let result = runBlocking { try await SnipPipeline.transcribe(png: png, image: cropped, recognizer: recognizer) }
         switch result {
-        case .success(let latex):
+        case .success(let transcription):
+            let latex = transcription.latex
             printOut(latex)
+            if let note = transcription.note { printErr("[latexsnip] note=\(note)") }
+            if let prose = transcription.proseNote { printErr("[latexsnip] prose=\(prose)") }
             if arguments.contains("--copy") {
-                printErr("[latexsnip] clipboard=\(Clipboard.copy(latex) ? "ok" : "failed") elapsed=\(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+                // Always copied — the app no longer skips the write for a result
+                // that merely looks like a sentence.
+                let copied = Clipboard.copy(latex)
+                printErr("[latexsnip] copy=\(copied) prose=\(transcription.looksLikeProse) elapsed=\(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+                if !copied {
+                    printErr("클립보드에 쓰지 못했습니다")
+                    exit(1)
+                }
             }
             settings.remember(latex)
             exit(0)

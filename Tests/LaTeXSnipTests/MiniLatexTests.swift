@@ -153,4 +153,36 @@ final class MiniLatexTests: XCTestCase {
         XCTAssertGreaterThan(inkedPixels, 0, "글리프가 그려져야 한다")
         XCTAssertGreaterThan(transparentPixels, 0, "배경은 투명해야 한다")
     }
+
+    /// A real recognition result used to render with red "unknown command"
+    /// markers for \ell and \prime; the preview is supposed to show the
+    /// formula, not an error report.
+    func testRealRecognitionResultRendersWithoutUnknownCommands() {
+        let latex = "\\begin{array}{r l} &{\\mathbf{z}_{\\ell}^{\\prime} = \\mathrm{MS}(\\mathbf{x})} \\\\ "
+            + "&{\\mathbf{z}_{\\ell}^{\\prime\\prime} = \\mathrm{MS}(\\mathbf{y})} \\end{array}"
+        let output = MiniLatexRenderer.render(latex)
+        XCTAssertTrue(output.unknownCommands.isEmpty, "\(output.unknownCommands)")
+        XCTAssertNotNil(output.image)
+    }
+
+    /// Symbols a paper uses constantly: blackboard bold sets, the calligraphic
+    /// phi, transposes and compositions.
+    func testCommonSymbolsAreSupported() {
+        for latex in ["\\mathbb{R}^{n}", "\\mathbb{N} \\subset \\mathbb{Z}",
+                      "\\varphi \\circ \\psi", "A^{\\top}", "\\ell_{t}",
+                      "f^{\\prime}(x)", "\\hbar \\omega", "\\triangle \\square"] {
+            let output = MiniLatexRenderer.render(latex)
+            XCTAssertTrue(output.unknownCommands.isEmpty,
+                          "\(latex) -> \(output.unknownCommands)")
+        }
+    }
+
+    func testBlackboardLettersMapToDoubleStruck() {
+        // R sits in the letterlike block, A in the supplementary plane
+        XCTAssertEqual(MiniLatex.blackboardVariant("R"), "\u{211D}")
+        XCTAssertEqual(MiniLatex.blackboardVariant("A"), "\u{1D538}")
+        XCTAssertEqual(MiniLatex.blackboardVariant("x"), "\u{1D569}")
+        // digits keep their own double-struck forms
+        XCTAssertEqual(MiniLatex.blackboardVariant("1"), "\u{1D7D9}")
+    }
 }

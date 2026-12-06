@@ -12,12 +12,12 @@ Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다
 1. **단축키**: Carbon `RegisterEventHotKey`. 접근성(Accessibility) 권한이 필요 없습니다.
 2. **캡처**: ScreenCaptureKit `SCScreenshotManager` 로 모든 디스플레이를 네이티브 해상도로 캡처합니다.
    캡처가 먼저 끝난 뒤 그 스크린샷을 배경으로 선택 오버레이를 띄우므로, 선택 중에 화면이 바뀌어도 결과가 어긋나지 않습니다.
-3. **선택**: 첫 클릭이 한쪽 모서리, 두 번째 클릭이 반대쪽 모서리입니다(드래그 선택도 동작). `Esc` 로 취소.
+3. **선택**: 화면 위쪽에 지금 무엇을 하면 되는지 한 줄로 안내합니다("수식이 보이는 부분을 두 번 클릭해서 선택하세요 · Esc 취소"). 첫 클릭이 한쪽 모서리, 두 번째 클릭이 반대쪽 모서리입니다(드래그 선택도 동작). 첫 클릭 뒤에는 "한 번 더 클릭해 확정"으로 바뀝니다. `Esc` 로 취소.
    클릭 좌표(포인트) → 캡처 픽셀 좌표 변환은 `CropGeometry` 가 담당하고 단위 테스트로 고정되어 있습니다.
 4. **인식**: 크롭한 PNG에서 LaTeX 한 줄을 뽑습니다. 기본값은 **Apple 온디바이스 모델**(FoundationModels, 기기 안에서만 실행) — 네트워크로 아무것도 보내지 않습니다. 최고 정확도가 필요할 때만 `codex`/`openai`를 직접 고르고, 그때만 이미지가 네트워크로 나갑니다.
-5. **확인/재촬영**: 선택이 끝나면 그 아래에 `✅ Proceed` / `🔄 Retake` / `❌ Cancel` 바가 뜹니다 (Enter / R / Esc).
+5. **확인/재촬영**: 선택이 끝나면 그 아래에 `✅ 변환 ⏎` / `🔄 다시 선택 R` / `❌ 취소 Esc` 바가 뜹니다 (Enter / R / Esc). 버튼 글자는 어두운 HUD 배경 위에 흰색으로 그려지므로 어떤 배경화면에서도 읽힙니다.
 6. **복사**: `LatexSanitizer` 가 코드펜스·`$`·`\documentclass` 같은 포장을 벗겨내고 `NSPasteboard` 에 넣습니다.
-7. **미리보기**: 복사 직후 결과 LaTeX를 미니 LaTeX 렌더러로 그린 이미지를 띄웁니다(8초 뒤 자동 닫힘).
+7. **확인**: 복사 직후 결과 LaTeX를 미니 LaTeX 렌더러로 그린 이미지를 띄웁니다. 배지가 실제 클립보드 상태를 말해 주고(`✅ 클립보드에 복사됨` / `⚠️ 복사하지 못했습니다`), **다시 복사** 버튼(또는 ⌘C)으로 같은 값을 다시 쓸 수 있습니다. 포인터를 올려 두면 읽는 동안 자동으로 닫히지 않습니다(기본 10초).
 
 ## 설치
 
@@ -167,9 +167,10 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 첫 클릭 뒤에는 노란 십자 안내선이, 영역이 잡히면 크기 배지가 표시됩니다.
 
-- **Proceed**(Enter): 변환 → 클립보드 복사 → 렌더 미리보기
-- **Retake**(R): 방금 선택을 버리고 화면을 다시 캡처해 재선택
-- **Cancel**(Esc): 아무것도 하지 않고 종료
+- **변환**(Enter): 변환 → 클립보드 복사 → 렌더 미리보기
+- **다시 선택**(R): 방금 선택을 버리고 화면을 다시 캡처해 재선택
+- **취소**(Esc): 아무것도 하지 않고 종료
+- 미리보기 ▸ **다시 복사**(⌘C): 방금 복사한 값을 클립보드에 다시 씀
 - 메뉴 ▸ **마지막 결과 미리보기**(⌘P): 방금 결과를 다시 렌더해서 보기
 - 에러는 화면 하단 HUD와 `~/Library/Logs/LaTeXSnip.log` 에 남습니다. 로그에는 인식 결과의 **앞 60자만** 남기고(수식 전문은 남기지 않음), 1MB를 넘으면 `.1.log` 로 넘깁니다.
 
@@ -198,7 +199,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 - 수식 크롭 추출기: `xcrun swift scripts/extract-equations.swift <out-dir> <pdf>...`
   (200 DPI 래스터화 → Vision OCR 조각 검출 → 세로 병합 → 들여쓰기 기반 디스플레이 수식 판별. 앱 런타임이 아니라 예시 세트를 다시 만들 때만 쓰는 개발 스크립트입니다)
-- 미리보기 렌더러는 위 10개를 모두 `unknown` 경고 없이 그립니다(`\left...\right`는 내용 높이에 맞춰 확대).
+- 미리보기 렌더러는 위 10개를 모두 `unknown` 경고 없이 그립니다(`\left...\right`는 내용 높이에 맞춰 확대). `\mathbb`(ℝ·ℕ·ℤ·ℂ)·`\ell`·`\prime`·`\varphi`·`\top`·`\circ`처럼 논문에서 흔한 기호도 지원하므로, 인식 결과가 빨간 오류 표시 없이 그려집니다.
 
 ## 인식 엔진
 
@@ -246,7 +247,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 `--recognize` 는 `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=`, `prose=` 를 stderr로 알려줍니다.
 
-`--simulate-snip` 은 앱과 **같은** `SnipPipeline` (크롭 → 인식 → 정리)을 타므로, 화면 기록 권한 없이도 파이프라인 전체를 검증할 수 있습니다.
+`--simulate-snip` 은 앱과 **같은** `SnipPipeline` (크롭 → 인식 → 정리)을 타므로, 화면 기록 권한 없이도 파이프라인 전체를 검증할 수 있습니다. `--copy` 를 주면 앱과 같은 판단(항상 쓰기 + 되읽어 확인)으로 클립보드까지 채우고 `copy=true|false prose=…` 를 stderr로 알려줍니다.
 
 ## 구조
 
@@ -270,7 +271,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
       HUD.swift               상태 버블
       SettingsWindow.swift    설정 창(자체 크롬 + 카드 레이아웃) + 단축키 레코더
       Diagnostics.swift       cdhash/designated requirement 진단 (권한 문제 추적)
-      SelectionActionBar.swift ✅ Proceed / 🔄 Retake / ❌ Cancel 바
+      SelectionActionBar.swift ✅ 변환 / 🔄 다시 선택 / ❌ 취소 바
       PreviewPanel.swift      복사 후 렌더 미리보기 패널
       MiniLatex.swift         미니 LaTeX 파서 (frac/sqrt/script/matrix/기호)
       MiniLatexRenderer.swift 미니 LaTeX → CGImage 레이아웃/렌더
@@ -313,9 +314,11 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 ## 문장을 선택했을 때
 
-문단을 잡으면 모델은 수식을 지어내지 않고 **읽은 문장을 그대로** 돌려줍니다(`\text{We propose a new architecture ...}` 또는 백슬래시 없는 맨 문장). 그대로 복사되면 클립보드에 문단이 들어가므로, `LatexSanitizer.looksLikeProse` 가 결과를 검사해 **복사하지 않고** 미리보기에 "선택한 영역이 문장으로 보입니다"를 띄웁니다. 사용자는 미리보기에서 결과를 확인하고 재촬영(R)하면 됩니다.
+문단을 잡으면 모델은 수식을 지어내지 않고 **읽은 문장을 그대로** 돌려줍니다(`\text{We propose a new architecture ...}` 또는 백슬래시 없는 맨 문장). `LatexSanitizer.looksLikeProse` 가 그런 결과를 알아보고 미리보기에 “문장으로 보입니다 — 그대로 복사했으니, 수식만 필요하면 다시 선택하세요”를 띄웁니다.
 
-측정(문장 크롭 25개 vs 수식 크롭 70개): **검출 24/25, 수식 오탐 0/70**.
+**복사는 문장이어도 항상 합니다.** 예전에는 문장으로 보이면 클립보드에 쓰지 않았는데, 그러면 이전에 복사해 둔 내용이 그대로 남아 붙여넣기에 엉뚱한 값이 들어갔습니다(오판 한 번이면 사용자는 “다른 값이 복사된다”고 느낍니다). 지금은 결과를 항상 쓰고, 쓰기가 실제로 됐는지 되읽어 확인한 뒤 미리보기 배지에 성공/실패를 표시합니다. 실패하면 미리보기의 **다시 복사** 버튼(또는 ⌘C)으로 바로 고칠 수 있습니다.
+
+측정(문장 크롭 25개 vs 수식 크롭 70개): **검출 24/25, 수식 오탐 0/70** — `\mathrm{MS}` 처럼 두 글자 라벨은 단어로 세지 않고, `\begin{array}` `\frac` `\sum` 같은 수식 구조가 있으면 문장으로 보지 않습니다(실제 실행에서 행렬 수식이 문장으로 오판되어 복사가 건너뛰어진 사례가 있었습니다).
 
 ## 여러 개의 근호
 
@@ -553,7 +556,7 @@ Homebrew는 받은 cask에 quarantine을 붙이고, 그 상태로는 미공증 �
 - Apple Vision OCR 기반 경로는 2026-11-16 사용자 결정으로 제거했습니다. 근호 범위 0/20, 근호 존재 11/22 누락, 수식/산문 게이트 재현율 12~21/30으로 측정되어 섞어도 이득이 없었고, "AI를 쓰지 않는 오프라인 옵션"도 함께 없앴습니다(이력은 커밋에 남아 있음).
 - Developer ID가 없으므로 `spctl --assess` 는 실패합니다. 이는 정상이며 quarantine이 없는 설치 경로(Homebrew/스크립트)에서는 실행에 영향이 없습니다.
 - `\mathrm{pos}` 처럼 upright 인자 안에 글자 사이 공백이 섞여 오면(`{\mathrm{ p o s }}`) 공백을 붙여서 복사합니다. 수식 모드에서는 어차피 무시되는 공백이라 결과는 같고, 붙여넣은 텍스트만 읽기 쉬워집니다. `\text{...}` 안의 공백은 실제 내용이라 건드리지 않습니다.
-- 미리보기는 TeX가 아니라 **미니 LaTeX 렌더러**입니다. 지원: `\frac`, `\sqrt`, `^{}`/`_{}`, `\left(\right)`, `pmatrix`/`array`, `\mathbf`(굵게), `\mathrm`/`\text`, `\mathcal`(스크립트), `\hat` `\bar` `\tilde` `\vec` `\dot` `\overline`, 그리스 문자·연산자 기호. 모르는 명령은 빨간 대체 표시와 경고 문구로 알려줍니다(정확한 조판은 아닙니다).
+- 미리보기는 TeX가 아니라 **미니 LaTeX 렌더러**입니다. 지원: `\frac`, `\sqrt`, `^{}`/`_{}`, `\left(\right)`, `pmatrix`/`array`, `\mathbf`(굵게), `\mathrm`/`\text`, `\mathcal`(스크립트), `\hat` `\bar` `\tilde` `\vec` `\dot` `\overline`, 그리스 문자·연산자 기호. 모르는 명령은 빨간 대체 표시와 경고 문구로 알려줍니다(정확한 조판은 아닙니다). 지원 목록은 `MiniLatex.symbolMap` 에 있고, 실제 인식 결과에 나오는 기호(`\ell`·`\prime`·`\mathbb`·`\varphi`·`\top`·`\circ` 등)는 단위 테스트가 `unknown` 0개로 고정합니다.
 
 ## 라이선스
 

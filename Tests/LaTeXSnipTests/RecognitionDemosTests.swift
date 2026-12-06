@@ -21,12 +21,6 @@ final class RecognitionDemosTests: XCTestCase {
         return image
     }
 
-    private func darkFraction(in image: NSImage, box: CGRect) -> CGFloat {
-        // Unused placeholder kept out: the ink-centre check snapshots the view
-        // directly instead of reasoning about a second copy of its drawing code.
-        return 0
-    }
-
     /// The input picture drawn by CenteredImageView must put visible ink in the
     /// middle of the box, not pin it to the top or push it out of view.
     func testInkCentresInTheBox() throws {

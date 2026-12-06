@@ -25,6 +25,8 @@ public enum LatexStyle: Equatable {
     case roman
     case italic
     case script
+    /// \mathbb
+    case blackboard
 }
 
 public enum LatexAccent: Equatable {
@@ -56,6 +58,26 @@ public enum MiniLatex {
         "int": "\u{222B}", "iint": "\u{222C}", "oint": "\u{222E}",
         "sum": "\u{2211}", "prod": "\u{220F}", "infty": "\u{221E}",
         "partial": "\u{2202}", "nabla": "\u{2207}",
+        // Text styles of a single symbol; the recogniser emits these for the
+        // italic/symbol letters that a paper sets (ℓ is in nearly every paper).
+        "ell": "\u{2113}", "hbar": "\u{210F}", "Re": "\u{211C}", "Im": "\u{2111}",
+        "prime": "\u{2032}", "dprime": "\u{2033}", "degree": "\u{00B0}",
+        "varphi": "\u{03C6}", "vartheta": "\u{03D1}", "varsigma": "\u{03C2}",
+        "varkappa": "\u{03F0}", "varrho": "\u{03F1}", "varpi": "\u{03D6}",
+        "top": "\u{22A4}", "bot": "\u{22A5}", "perp": "\u{27C2}", "parallel": "\u{2225}",
+        "dagger": "\u{2020}", "ddagger": "\u{2021}", "circ": "\u{2218}",
+        "bullet": "\u{2219}", "otimes": "\u{2297}", "oplus": "\u{2295}", "odot": "\u{2299}",
+        "triangle": "\u{25B3}", "square": "\u{25A1}", "Box": "\u{25A1}",
+        "varnothing": "\u{2205}",
+        "therefore": "\u{2234}", "because": "\u{2235}", "angle": "\u{2220}",
+        "mapsto": "\u{21A6}", "longrightarrow": "\u{27F6}", "longleftarrow": "\u{27F5}",
+        "iff": "\u{21D4}", "implies": "\u{21D2}",
+        "uparrow": "\u{2191}", "downarrow": "\u{2193}", "leftrightarrow": "\u{2194}",
+        "simeq": "\u{2243}", "cong": "\u{2245}",
+        "subseteq": "\u{2286}", "supseteq": "\u{2287}", "setminus": "\u{2216}",
+        "wedge": "\u{2227}", "vee": "\u{2228}",
+        "coloneqq": "\u{2254}", "coloneq": "\u{2254}", "eqqcolon": "\u{2255}",
+        "vdots": "\u{22EE}", "ddots": "\u{22F1}",
         "pm": "\u{00B1}", "mp": "\u{2213}", "times": "\u{00D7}", "div": "\u{00F7}",
         "cdot": "\u{00B7}", "ast": "\u{2217}", "star": "\u{22C6}",
         "leq": "\u{2264}", "le": "\u{2264}", "geq": "\u{2265}", "ge": "\u{2265}",
@@ -76,6 +98,39 @@ public enum MiniLatex {
 
     static let operatorCommands: Set<String> = ["int", "iint", "oint", "sum", "prod"]
 
+    /// ASCII → Mathematical Double-Struck codepoints (what \mathbb usually
+    /// means). C, H, N, P, Q, R and Z live in the letterlike symbols block.
+    static func blackboardVariant(_ text: String) -> String {
+        var output = ""
+        for scalar in text.unicodeScalars {
+            output.unicodeScalars.append(blackboardScalar(scalar))
+        }
+        return output
+    }
+
+    private static func blackboardScalar(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
+        switch scalar.value {
+        case 0x43: return "\u{2102}"   // C
+        case 0x48: return "\u{210D}"   // H
+        case 0x4E: return "\u{2115}"   // N
+        case 0x50: return "\u{2119}"   // P
+        case 0x51: return "\u{211A}"   // Q
+        case 0x52: return "\u{211D}"   // R
+        case 0x5A: return "\u{2124}"   // Z
+        default: break
+        }
+        if (0x41...0x5A).contains(scalar.value) {
+            return Unicode.Scalar(0x1D538 + (scalar.value - 0x41)) ?? scalar
+        }
+        if (0x61...0x7A).contains(scalar.value) {
+            return Unicode.Scalar(0x1D552 + (scalar.value - 0x61)) ?? scalar
+        }
+        if (0x30...0x39).contains(scalar.value) {
+            return Unicode.Scalar(0x1D7D8 + (scalar.value - 0x30)) ?? scalar
+        }
+        return scalar
+    }
+
     /// ASCII -> Mathematical Script codepoints (what \mathcal usually means).
     static func scriptVariant(_ text: String) -> String {
         var output = ""
@@ -85,8 +140,7 @@ public enum MiniLatex {
         return output
     }
 
-    private static func scriptScalar(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
-        let value = scalar.value
+    private static func scriptScalar(_ scalar: Unicode.Scalar) -> Unicode.Scalar {        let value = scalar.value
         // rarer letters live in the letterlike symbols block
         switch value {
         case 0x42: return "\u{212C}"   // B
@@ -111,8 +165,7 @@ public enum MiniLatex {
         return scalar
     }
 
-    public static func parse(_ source: String) -> LatexParseResult {
-        var parser = Parser(source: source)
+    public static func parse(_ source: String) -> LatexParseResult {        var parser = Parser(source: source)
         let root = parser.parseRow()
         return LatexParseResult(root: root, unknownCommands: parser.unknown)
     }
@@ -297,6 +350,8 @@ public enum MiniLatex {
                 return .style(.bold, parseArgument())
             case "mathcal", "mathscr":
                 return .style(.script, parseArgument())
+            case "mathbb", "mathbfit", "mathbbm":
+                return .style(.blackboard, parseArgument())
             case "mathit":
                 return .style(.italic, parseArgument())
             case "text", "mathrm", "operatorname", "operatorname*", "textnormal":

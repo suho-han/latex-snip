@@ -64,11 +64,12 @@ public final class SnipController {
             self.preview.hideIfVisible()
             let overlay = SelectionOverlayController()
             self.overlay = overlay
+            let controller = self
             overlay.begin(captures: captures,
-                          onSelect: { [weak self] outcome in self?.awaitAction(outcome) },
-                          onCancel: { [weak self] in
-                              self?.overlay = nil
-                              self?.finishFlow()
+                          onSelect: { outcome in controller.awaitAction(outcome) },
+                          onCancel: {
+                              controller.overlay = nil
+                              controller.finishFlow()
                           })
         }
     }
@@ -136,18 +137,23 @@ public final class SnipController {
                 let transcription = try await SnipPipeline.transcribe(png: png, image: cropped, recognizer: recognizer)
                 let latex = transcription.latex
                 let prose = transcription.looksLikeProse
-                // A paragraph would otherwise land on the clipboard as a fake formula.
-                let copied = prose ? false : Clipboard.copy(latex)
-                if !prose { SettingsStore.shared.remember(latex) }
+                // Always write the result. Skipping the copy for something that
+                // looked like a sentence left the previous clipboard content in
+                // place, so a paste produced an unrelated value — the recognised
+                // text is what the user asked for, and the preview says how it
+                // looks. A write that did not stick is reported, not assumed.
+                let copied = Clipboard.copy(latex)
+                SettingsStore.shared.remember(latex)
                 self.lastLatex = latex
-                self.lastError = nil
+                self.lastError = copied ? nil : "클립보드에 복사하지 못했습니다"
                 let elapsed = String(format: "%.1f", Date().timeIntervalSince(started))
                 let alt = transcription.alternative.map { " alt=\($0)" } ?? ""
                 Log.shared.write("recognize ok backend=\(recognizer.displayName) elapsed=\(elapsed)s copy=\(copied) prose=\(prose) latex=\(Log.preview(latex))\(alt)")
                 HUD.shared.hide()
                 let note = prose ? transcription.proseNote : transcription.note
                 self.preview.show(latex: latex, near: rect, on: outcome.screenFrame,
-                                  note: note, alternative: transcription.alternative)
+                                  note: note, alternative: transcription.alternative,
+                                  copyState: copied ? .copied : .failed)
             } catch {
                 self.lastError = error.localizedDescription
                 Log.shared.write("recognize failed backend=\(recognizer.displayName): \(error.localizedDescription)")

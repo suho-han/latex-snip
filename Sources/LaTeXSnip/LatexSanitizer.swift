@@ -94,7 +94,18 @@ public enum LatexSanitizer {
     /// Measured on 25 prose crops and 70 formula crops: this catches 24/25 of the
     /// prose without a single false positive. Paragraphs come back either as
     /// plain English or wrapped in `\text{...}`, both of which are easy to spot.
+    ///
+    /// `\mathrm{...}` also carries labels (`\mathrm{MS}`, `\mathrm{id}`), so a
+    /// body only counts when it holds several real words — a two-letter label
+    /// used to turn a matrix equation into "prose", which silently skipped the
+    /// copy and left the previous clipboard content in place.
     public static func looksLikeProse(_ latex: String) -> Bool {
+        // Structure that only a formula has: a table, a fraction, a root or a
+        // big operator. A paragraph never comes back with these.
+        for marker in ["\\begin{", "\\frac", "\\sqrt", "\\sum", "\\int", "\\prod", "\\mathbf"]
+        where latex.contains(marker) {
+            return false
+        }
         var wordsInText = 0
         var searchRange = latex.startIndex..<latex.endIndex
         for command in ["\\text{", "\\mathrm{", "\\textrm{"] {
@@ -112,17 +123,23 @@ public enum LatexSanitizer {
                     index = latex.index(after: index)
                 }
                 let body = latex[bodyStart..<index].replacingOccurrences(of: "~", with: " ")
-                wordsInText += body.split(whereSeparator: { $0 == " " }).filter { $0.count > 1 }.count
+                wordsInText += body.split(whereSeparator: { $0 == " " }).filter(Self.isWord).count
                 searchRange = index..<latex.endIndex
             }
         }
         if wordsInText >= 3 { return true }
         // no LaTeX at all and several real words: it is a sentence
         if !latex.contains("\\") {
-            let words = latex.split(whereSeparator: { $0 == " " }).filter { $0.count > 1 }
+            let words = latex.split(whereSeparator: { $0 == " " }).filter(Self.isWord)
             return words.count >= 4
         }
         return false
+    }
+
+    /// A token that reads as an English word: at least three letters, no digits
+    /// and no LaTeX left in it (`MS`, `id`, `2`, `\\alpha` are not words).
+    static func isWord(_ token: Substring) -> Bool {
+        token.count >= 3 && token.allSatisfy { $0.isLetter }
     }
 
     /// The on-device model sometimes stacks the same accent twice

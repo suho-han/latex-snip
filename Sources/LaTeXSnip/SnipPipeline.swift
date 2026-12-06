@@ -74,7 +74,7 @@ public enum SnipPipeline {
         /// the crop looks like a sentence, not a formula: show it, do not copy it
         public var looksLikeProse: Bool { LatexSanitizer.looksLikeProse(latex) }
         public var proseNote: String? {
-            looksLikeProse ? "선택한 영역이 문장으로 보입니다 — 수식 부분만 다시 선택해 주세요" : nil
+            looksLikeProse ? "문장으로 보입니다 — 그대로 복사했으니, 수식만 필요하면 다시 선택하세요" : nil
         }
     }
 

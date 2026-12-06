@@ -183,6 +183,7 @@ final class SelectionView: NSView {
             path.stroke()
 
             drawSizeBadge(for: rect)
+            if !isLocked { drawHint("한 번 더 클릭해 확정 · Esc 취소") }
         } else if let anchor {
             NSColor.systemYellow.withAlphaComponent(0.9).setStroke()
             let path = NSBezierPath()
@@ -192,7 +193,30 @@ final class SelectionView: NSView {
             path.line(to: CGPoint(x: anchor.x, y: bounds.height))
             path.lineWidth = 0.5
             path.stroke()
+            drawHint("반대쪽 모서리를 클릭하면 선택 완료 · Esc 취소")
+        } else if !isLocked {
+            drawHint("수식이 보이는 부분을 두 번 클릭해서 선택하세요 · Esc 취소")
         }
+    }
+
+    /// A short instruction at the top of the screen: the overlay used to show a
+    /// dimmed desktop with no words at all, so the click-drag-release vs
+    /// two-click choice was invisible.
+    private func drawHint(_ text: String) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = text.size(withAttributes: attributes)
+        let padding = CGSize(width: 12, height: 7)
+        let badge = CGRect(x: (bounds.width - size.width) / 2 - padding.width,
+                           y: 24,
+                           width: size.width + padding.width * 2,
+                           height: size.height + padding.height * 2)
+        NSColor.black.withAlphaComponent(0.72).setFill()
+        NSBezierPath(roundedRect: badge, xRadius: 8, yRadius: 8).fill()
+        text.draw(at: CGPoint(x: badge.minX + padding.width, y: badge.minY + padding.height),
+                  withAttributes: attributes)
     }
 
     private func drawSizeBadge(for rect: CGRect) {

@@ -52,28 +52,35 @@ public final class SelectionActionBar {
         let panel = ActionBarWindow()
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
 
-        // No outer block: the three buttons stand on their own, the window
-        // around them stays fully transparent.
-        let container = NSView()
+        // The three buttons sit on a dark HUD strip: white labels on a plain
+        // system bezel were invisible (white on white), which made the bar look
+        // like three blank pills over a screenshot.
+        let container = NSVisualEffectView()
+        container.material = .hudWindow
+        container.blendingMode = .withinWindow
+        container.state = .active
         container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.clear.cgColor
-        // Keep the buttons legible over any wallpaper: dark bezels, white labels.
+        container.layer?.cornerRadius = 11
+        container.layer?.masksToBounds = true
         container.appearance = NSAppearance(named: .darkAqua)
 
-        let proceed = pill("✅ Proceed")
+        let proceed = pill("✅ 변환 ⏎")
         proceed.keyEquivalent = "\r"
         proceed.target = self
         proceed.action = #selector(proceedTapped)
+        proceed.toolTip = "선택한 영역을 LaTeX로 바꿔 클립보드에 복사합니다 (Return)"
 
-        let retake = pill("🔄 Retake")
+        let retake = pill("🔄 다시 선택 R")
         retake.keyEquivalent = "r"
         retake.target = self
         retake.action = #selector(retakeTapped)
+        retake.toolTip = "영역을 다시 고릅니다 (R)"
 
-        let cancel = pill("❌ Cancel")
+        let cancel = pill("❌ 취소 Esc")
         cancel.keyEquivalent = "\u{1b}"
         cancel.target = self
         cancel.action = #selector(cancelTapped)
+        cancel.toolTip = "아무것도 하지 않고 닫습니다 (Esc)"
 
         let stack = NSStackView(views: [proceed, retake, cancel])
         stack.orientation = .horizontal

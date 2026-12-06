@@ -5,8 +5,18 @@ import AppKit
 /// an approximation when unsupported commands were dropped.
 public final class PreviewPanel {
 
+    /// What actually happened to the clipboard. The panel used to claim
+    /// "복사됨" even when nothing was written, which is how a stale clipboard
+    /// looked like a wrong formula.
+    public enum CopyState {
+        case copied
+        case failed
+    }
+
     private var panel: PreviewWindow?
     private var hideWorkItem: DispatchWorkItem?
+    private var latex = ""
+    private var hovered = false
 
     public init() {}
 
@@ -15,12 +25,13 @@ public final class PreviewPanel {
                      on screen: CGRect?,
                      note: String? = nil,
                      alternative: String? = nil,
-                     autoHideAfter: TimeInterval = 8) {
+                     copyState: CopyState = .copied,
+                     autoHideAfter: TimeInterval = 10) {
         hideWorkItem?.cancel()
+        self.latex = latex
         let panel = ensurePanel()
-        renderImage(latex: latex)
         latexLabel.stringValue = latex
-        copyBadge.stringValue = "✅ 클립보드에 복사됨"
+        applyCopyState(copyState)
 
         let rendered = MiniLatexRenderer.render(latex, baseSize: 28, maxWidth: 520, scale: 2)
         if let image = rendered.image {
@@ -73,10 +84,51 @@ public final class PreviewPanel {
         Log.shared.write("preview: shown size=\(Int(size.width))x\(Int(size.height)) image=\(rendered.image.map { "\($0.width)x\($0.height)" } ?? "none") unknown=\(rendered.unknownCommands)")
         panel.setFrame(CGRect(origin: origin, size: size), display: true)
         panel.orderFrontRegardless()
+        scheduleHide(after: autoHideAfter)
+    }
 
-        let item = DispatchWorkItem { [weak self] in self?.hide() }
+    private func scheduleHide(after seconds: TimeInterval) {
+        hideWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // 포인터가 미리보기 위에 있으면 읽는 중이므로 숨기지 않는다.
+            if self.hovered { return }
+            self.hide()
+        }
         hideWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + autoHideAfter, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
+
+    private func applyCopyState(_ state: CopyState) {
+        switch state {
+        case .copied:
+            copyBadge.stringValue = "✅ 클립보드에 복사됨"
+            copyBadge.textColor = .labelColor
+        case .failed:
+            copyBadge.stringValue = "⚠️ 복사하지 못했습니다 — ‘다시 복사’를 누르세요"
+            copyBadge.textColor = .systemOrange
+        }
+    }
+
+    /// 다시 복사: 버튼·미리보기 클릭·⌘C 어느 쪽으로도.
+    @objc func recopy() {
+        guard !latex.isEmpty else { return }
+        let ok = Clipboard.copy(latex)
+        applyCopyState(ok ? .copied : .failed)
+        Log.shared.write("preview: recopy=\(ok)")
+        if ok { scheduleHide(after: 3) }
+    }
+
+    @objc private func recopyTapped() { recopy() }
+
+    func pointerEntered() {
+        hovered = true
+        hideWorkItem?.cancel()
+    }
+
+    func pointerExited() {
+        hovered = false
+        scheduleHide(after: 4)
     }
 
     public func hide() {
@@ -88,7 +140,8 @@ public final class PreviewPanel {
         if panel?.isVisible == true { hide() }
     }
 
-    private func renderImage(latex: String) {}
+    /// The panel's content view, used by --demo-ui to snapshot what a person sees.
+    var contentView: NSView? { panel?.contentView }
 
     private var imageView = NSImageView()
     private let copyBadge = NSTextField(labelWithString: "")
@@ -114,13 +167,19 @@ public final class PreviewPanel {
         copyBadge.font = .systemFont(ofSize: 12, weight: .semibold)
         copyBadge.textColor = .labelColor
 
+        let recopyButton = NSButton(title: "다시 복사", target: self, action: #selector(recopyTapped))
+        recopyButton.bezelStyle = .rounded
+        recopyButton.controlSize = .small
+        recopyButton.font = .systemFont(ofSize: 11, weight: .medium)
+        recopyButton.toolTip = "지금 보이는 LaTeX를 클립보드에 다시 씁니다 (⌘C)"
+
         let close = NSButton(title: "✕", target: self, action: #selector(closeTapped))
         close.isBordered = false
         close.font = .systemFont(ofSize: 12, weight: .semibold)
         close.contentTintColor = .secondaryLabelColor
 
         let spacer = NSView()
-        let header = NSStackView(views: [copyBadge, spacer, close])
+        let header = NSStackView(views: [copyBadge, spacer, recopyButton, close])
         header.orientation = .horizontal
         header.spacing = 8
 
@@ -167,6 +226,9 @@ public final class PreviewPanel {
         ])
         panel.contentView = container
         panel.isMovableByWindowBackground = true
+        panel.onCopy = { [weak self] in self?.recopy() }
+        panel.onEnter = { [weak self] in self?.pointerEntered() }
+        panel.onExit = { [weak self] in self?.pointerExited() }
         self.panel = panel
         return panel
     }
@@ -174,7 +236,14 @@ public final class PreviewPanel {
     @objc private func closeTapped() { hide() }
 }
 
+/// Borderless preview that can take key focus so ⌘C re-copies, and tells the
+/// owner when the pointer rests on it (the auto-hide pauses then).
 final class PreviewWindow: NSWindow {
+    var onCopy: (() -> Void)?
+    var onEnter: (() -> Void)?
+    var onExit: (() -> Void)?
+    private var tracking: NSTrackingArea?
+
     init() {
         super.init(contentRect: CGRect(x: 0, y: 0, width: 440, height: 260),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -182,5 +251,50 @@ final class PreviewWindow: NSWindow {
         backgroundColor = .clear
         hasShadow = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        // ⌘C on the preview re-copies: a visible way to fix a wrong copy without
+        // re-running the whole snip.
+        if event.type == .keyDown, event.modifierFlags.contains(.command),
+           event.charactersIgnoringModifiers?.lowercased() == "c" {
+            onCopy?()
+            return
+        }
+        super.sendEvent(event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // A click on the panel is "I saw it": keep it on screen while the user
+        // reads, but do not swallow the event — dragging the panel by its
+        // background must still move it.
+        onEnter?()
+        super.mouseDown(with: event)
+    }
+
+    override func mouseEntered(with event: NSEvent) { onEnter?() }
+    override func mouseExited(with event: NSEvent) { onExit?() }
+
+    override func orderFrontRegardless() {
+        super.orderFrontRegardless()
+        installTracking()
+    }
+
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        super.makeKeyAndOrderFront(sender)
+        installTracking()
+    }
+
+    /// Tracking lives on the content view, so it is installed once the view is
+    /// there (the panel is created before its content is built).
+    private func installTracking() {
+        guard let view = contentView, tracking == nil else { return }
+        let area = NSTrackingArea(rect: view.bounds,
+                                  options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        view.addTrackingArea(area)
+        tracking = area
     }
 }
