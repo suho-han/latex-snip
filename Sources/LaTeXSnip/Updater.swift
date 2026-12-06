@@ -1,126 +1,93 @@
 import Foundation
 
-/// One git-based update channel: the checkout that builds this app plus the
-/// remote branch it should follow.
-public struct UpdateSource: Equatable {
-
-    public var repoPath: String
-    public var remote: String
-    /// Empty means "whatever branch the checkout is on".
-    public var branch: String
-
-    public init(repoPath: String, remote: String = "origin", branch: String = "") {
-        self.repoPath = repoPath
-        self.remote = remote.isEmpty ? "origin" : remote
-        self.branch = branch
-    }
-
-    /// The first candidate that is (inside) a git checkout wins. Candidates are
-    /// tried in order and each one is also walked upwards a few levels, so a
-    /// path like <checkout>/dist/LaTeXSnip.app still finds its repository.
-    public static func discover(_ candidates: [String], fileManager: FileManager = .default) -> String? {
-        for candidate in candidates where !candidate.isEmpty {
-            var directory = (candidate as NSString).expandingTildeInPath
-            var isDirectory: ObjCBool = false
-            if fileManager.fileExists(atPath: directory, isDirectory: &isDirectory) {
-                var hops = 0
-                if isDirectory.boolValue == false {
-                    directory = (directory as NSString).deletingLastPathComponent
-                }
-                while hops < 8 {
-                    if fileManager.fileExists(atPath: directory + "/.git") { return directory }
-                    let parent = (directory as NSString).deletingLastPathComponent
-                    if parent.isEmpty || parent == directory { break }
-                    directory = parent
-                    hops += 1
-                }
-            }
-        }
-        return nil
-    }
-}
-
-/// Three-way answer to "is there something to update?".
+/// How an update check ended.
 public enum UpdateState: Equatable {
-    /// Nothing behind the remote branch.
+    /// The installed release is the newest one.
     case upToDate
-    /// Behind the remote (or the installed build is older than the checkout)
-    /// and the checkout is clean, so an update can be applied.
+    /// A newer release exists and this build can install it.
     case available
-    /// Behind, but a local commit or an uncommitted change would be touched.
+    /// Built from a checkout instead of a release: it must not chase releases
+    /// (a developer rebuild is deliberate), so nothing is ever applied.
+    case development(String)
+    /// A newer release exists but cannot be installed automatically.
     case blocked(String)
-    /// Could not answer: not a repository, no network, no remote branch.
+    /// Could not answer (no network, no release yet, private repository).
     case failed(String)
 }
 
+/// Result of one anonymous check against the release feed.
 public struct UpdateReport: Equatable {
     public var state: UpdateState = .failed("확인하지 않았습니다")
-    public var repoPath = ""
-    public var remote = "origin"
-    public var branch = ""
-    public var localCommit = ""
-    public var remoteCommit = ""
-    public var installedCommit = ""
-    public var ahead = 0
-    public var behind = 0
-    public var dirtyFiles = 0
+    public var currentVersion = ""
+    public var currentTag = ""
+    public var isReleaseBuild = false
+    public var latestTag = ""
+    public var latestVersion = ""
+    public var assetURL = ""
+    public var assetName = ""
+    public var pageURL = ""
     public var checkedAt: Date?
     public var detail = ""
 
     public var canApply: Bool { state == .available }
 
-    /// User-facing line: no commit hashes, no git jargon, no repository paths.
-    /// The detailed `summary` stays for the CLI and the log.
+    /// One line for the menu and the settings window: no URLs, no tags unless
+    /// they are the only name the user has for the build.
     public var userSummary: String {
         switch state {
         case .upToDate:
-            return "최신 버전을 쓰고 있습니다"
+            return "최신 버전입니다 (" + currentVersion + ")"
         case .available:
-            if behind > 0 { return "새 버전이 있습니다 — 메뉴에서 업데이트를 적용하세요" }
-            return "설치본을 다시 빌드하면 새 버전이 반영됩니다"
+            let name = latestVersion.isEmpty ? "새 버전" : latestVersion
+            return "새 버전 " + name + " 이 있습니다"
+        case .development:
+            return "개발 빌드입니다 — 자동 업데이트는 릴리스 빌드에서만 동작합니다"
         case .blocked:
-            return "새 버전이 있지만 지금은 자동으로 적용할 수 없습니다"
+            return "새 버전이 있지만 자동으로 설치할 수 없습니다"
         case .failed:
             return "버전을 확인하지 못했습니다"
         }
     }
 
-    /// Short technical line for the CLI and the log.
+    /// Technical line for the log and `--update-check`.
     public var summary: String {
         switch state {
         case .upToDate:
-            return "최신 상태입니다 (" + (localCommit.isEmpty ? "?" : localCommit) + ")"
+            return "최신 릴리스입니다 (" + describe(currentVersion, currentTag) + ")"
         case .available:
-            if behind > 0 {
-                return "업데이트 \(behind)개 커밋 — " + (localCommit.isEmpty ? "?" : localCommit) + " → " + (remoteCommit.isEmpty ? "?" : remoteCommit)
-            }
-            return "설치본이 이전 빌드입니다 — 다시 빌드하면 반영됩니다 (" + (installedCommit.isEmpty ? "?" : installedCommit) + " → " + (localCommit.isEmpty ? "?" : localCommit) + ")"
+            return "새 릴리스 " + describe(latestVersion, latestTag) + " (설치본 " + describe(currentVersion, currentTag) + ")"
+        case .development(let reason):
+            return "적용 안 함: " + reason
         case .blocked(let reason):
-            return "업데이트 \(behind)개 커밋, 자동 적용 불가: " + reason
+            return "새 릴리스 " + describe(latestVersion, latestTag) + ", 자동 설치 불가: " + reason
         case .failed(let reason):
             return "업데이트 확인 실패: " + reason
         }
     }
 
+    private func describe(_ version: String, _ tag: String) -> String {
+        if !tag.isEmpty { return tag }
+        return version.isEmpty ? "?" : version
+    }
+
     public func json() -> String {
         let stateName: String
-        switch self.state {
+        switch state {
         case .upToDate: stateName = "up-to-date"
         case .available: stateName = "available"
+        case .development: stateName = "development"
         case .blocked: stateName = "blocked"
         case .failed: stateName = "failed"
         }
         let fields: [String: String] = [
             "state": stateName,
-            "repo": repoPath,
-            "remote": remote,
-            "branch": branch,
-            "installedCommit": installedCommit,
-            "localCommit": localCommit,
-            "remoteCommit": remoteCommit,
-            "ahead": "\(ahead)",
-            "behind": "\(behind)",
-            "dirtyFiles": "\(dirtyFiles)",
+            "currentVersion": currentVersion,
+            "currentTag": currentTag,
+            "isReleaseBuild": isReleaseBuild ? "true" : "false",
+            "latestVersion": latestVersion,
+            "latestTag": latestTag,
+            "asset": assetName,
+            "assetURL": assetURL,
             "canApply": canApply ? "true" : "false",
             "detail": detail,
             "summary": summary,
@@ -136,281 +103,141 @@ public struct UpdateReport: Equatable {
     }
 }
 
-/// Runs git without ever blocking on a credential or host-key prompt.
-public struct GitRunner {
-
-    public struct Result {
-        public let status: Int32
-        public let output: String
-        public let timedOut: Bool
-        public var ok: Bool { status == 0 && !timedOut }
-        public var trimmed: String { output.trimmingCharacters(in: .whitespacesAndNewlines) }
-    }
-
-    public let executable: String
-    public let extraEnvironment: [String: String]
-
-    public init(executable: String = "/usr/bin/git", extraEnvironment: [String: String] = [:]) {
-        self.executable = executable
-        self.extraEnvironment = extraEnvironment
-    }
-
-    public func run(_ arguments: [String], in directory: String, timeout: TimeInterval = 60) -> Result {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.currentDirectoryURL = URL(fileURLWithPath: directory)
-        process.arguments = arguments
-
-        var environment = ProcessInfo.processInfo.environment
-        environment["GIT_TERMINAL_PROMPT"] = "0"
-        environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
-        environment["GIT_MERGE_AUTOEDIT"] = "no"
-        environment["GIT_OPTIONAL_LOCKS"] = "0"
-        for (key, value) in extraEnvironment { environment[key] = value }
-        process.environment = environment
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        process.standardInput = FileHandle.nullDevice
-
-        do {
-            try process.run()
-        } catch {
-            return Result(status: -1, output: "git 실행 실패: \(error.localizedDescription)", timedOut: false)
-        }
-
-        let readQueue = DispatchQueue(label: "latexsnip.git.read")
-        let group = DispatchGroup()
-        var collected = Data()
-        group.enter()
-        readQueue.async {
-            collected = pipe.fileHandleForReading.readDataToEndOfFile()
-            group.leave()
-        }
-
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning && Date() < deadline {
-            usleep(20_000)
-        }
-        var timedOut = false
-        if process.isRunning {
-            timedOut = true
-            process.terminate()
-            let killDeadline = Date().addingTimeInterval(2)
-            while process.isRunning && Date() < killDeadline { usleep(20_000) }
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        }
-        process.waitUntilExit()
-        if group.wait(timeout: .now() + 5) == .timedOut {
-            return Result(status: process.terminationStatus, output: String(data: collected, encoding: .utf8) ?? "", timedOut: true)
-        }
-        let text = String(data: collected, encoding: .utf8) ?? ""
-        if timedOut {
-            return Result(status: process.terminationStatus, output: text + "\n(시간 초과 \(Int(timeout))초)", timedOut: true)
-        }
-        return Result(status: process.terminationStatus, output: text, timedOut: false)
-    }
-}
-
-/// The decisions, kept apart from process execution so they can be tested.
+/// The pure decision: which of the five states follows from the two versions.
 public enum UpdateMath {
 
-    /// git rev-list --left-right --count HEAD...origin/main prints
-    /// "<ahead>\t<behind>" — left of the ... first, right second.
-    public static func parseAheadBehind(_ output: String) -> (ahead: Int, behind: Int)? {
-        let parts = output.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" })
-            .compactMap { Int($0) }
-        guard parts.count >= 2 else { return nil }
-        return (ahead: parts[0], behind: parts[1])
-    }
-
-    /// Nothing is applied when the working tree has changes or the branch has
-    /// local commits: a fast-forward would either fail or lose work.
-    public static func classify(ahead: Int, behind: Int, dirtyFiles: Int,
-                                installedCommit: String = "", localCommit: String = "") -> UpdateState {
-        if ahead > 0 {
-            return .blocked("로컬 커밋이 원격에 없습니다 (\(ahead)개)")
+    public static func classify(current: ReleaseVersion?,
+                                latest: ReleaseVersion?,
+                                asset: ReleaseAsset?) -> UpdateState {
+        guard let current else {
+            return .development("릴리스 빌드가 아닙니다 (개발 체크아웃에서 빌드)")
         }
-        if behind > 0 {
-            if dirtyFiles > 0 {
-                return .blocked("커밋하지 않은 수정 \(dirtyFiles)개")
-            }
-            return .available
+        guard let latest else {
+            return .failed("릴리스 버전을 읽지 못했습니다")
         }
-        let installedKnown = installedCommit.count >= 7 && !installedCommit.hasPrefix("unknown")
-        if installedKnown, !localCommit.isEmpty, installedCommit != localCommit {
-            return .available
+        if latest <= current { return .upToDate }
+        guard asset != nil else {
+            return .blocked("릴리스 " + latest.raw + " 에 설치 파일(zip)이 없습니다")
         }
-        return .upToDate
-    }
-
-    /// Lines of git status --porcelain that are real modifications, i.e. not
-    /// untracked files (build output lives in ignored directories anyway).
-    public static func countTrackedChanges(_ porcelain: String) -> Int {
-        porcelain.split(separator: "\n").filter { line in
-            guard let first = line.first else { return false }
-            return first != "?"
-        }.count
+        return .available
     }
 }
 
-/// Checks one checkout against its remote branch and can hand off to
-/// scripts/update.sh, which fast-forwards, rebuilds, installs and relaunches.
+/// Checks the newest published release and installs it.
+///
+/// The channel is releases only: a build made from a checkout carries no
+/// release tag, is reported as a development build and is never replaced.
+/// Everything here talks to the public release feed anonymously — no token is
+/// stored in the app, and nothing is read from a git checkout.
 public final class Updater {
 
-    public static let plistRepoPathKey = "LaTeXSnipRepoPath"
+    public static let plistReleaseTagKey = "LaTeXSnipReleaseTag"
     public static let plistCommitKey = "LaTeXSnipSourceCommit"
 
-    private let runner: GitRunner
-    private let fileManager: FileManager
+    /// Everything the installed app knows about itself.
+    public static var installedVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
 
-    public init(runner: GitRunner = GitRunner(), fileManager: FileManager = .default) {
-        self.runner = runner
-        self.fileManager = fileManager
+    /// Non-empty only for a build made from a release tag.
+    public static var installedTag: String {
+        Bundle.main.object(forInfoDictionaryKey: plistReleaseTagKey) as? String ?? ""
     }
 
     public static var installedCommit: String {
-        let value = Bundle.main.object(forInfoDictionaryKey: plistCommitKey) as? String ?? ""
-        return value.count >= 7 ? value : ""
+        Bundle.main.object(forInfoDictionaryKey: plistCommitKey) as? String ?? ""
     }
 
-    public static var bundledRepoPath: String {
-        Bundle.main.object(forInfoDictionaryKey: plistRepoPathKey) as? String ?? ""
+    private let feed: ReleaseFeed
+
+    public init(feed: ReleaseFeed = ReleaseFeed()) {
+        self.feed = feed
     }
 
-    /// Settings win over what the build embedded, so a moved checkout can be
-    /// fixed without rebuilding.
-    public static func resolveSource(configuredPath: String,
-                                     remote: String,
-                                     branch: String,
-                                     bundleRepoPath: String = Updater.bundledRepoPath,
-                                     currentDirectory: String = FileManager.default.currentDirectoryPath) -> UpdateSource? {
-        let candidates = [configuredPath, bundleRepoPath, currentDirectory]
-        guard let path = UpdateSource.discover(candidates) else { return nil }
-        return UpdateSource(repoPath: path, remote: remote, branch: branch)
+    public convenience init(feedURL: String) {
+        self.init(feed: ReleaseFeed(url: feedURL))
     }
 
-    public func check(source: UpdateSource) -> UpdateReport {
+    /// Reads the feed and decides. Runs on a background queue in the app.
+    public func check() -> UpdateReport {
         var report = UpdateReport()
-        report.repoPath = source.repoPath
-        report.remote = source.remote
         report.checkedAt = Date()
-        report.installedCommit = Updater.installedCommit
+        report.currentVersion = Updater.installedVersion
+        report.currentTag = Updater.installedTag
+        report.isReleaseBuild = !report.currentTag.isEmpty
+        report.pageURL = ""
 
-        guard fileManager.fileExists(atPath: source.repoPath + "/.git") else {
-            report.state = .failed("git 저장소가 아닙니다: " + source.repoPath)
+        let latest: ReleaseInfo
+        switch feed.fetch() {
+        case .success(let info):
+            latest = info
+        case .failure(let error):
+            report.state = .failed(error.message)
+            report.detail = feed.url
             return report
         }
 
-        let inside = runner.run(["rev-parse", "--is-inside-work-tree"], in: source.repoPath)
-        guard inside.ok, inside.trimmed == "true" else {
-            report.state = .failed("git 저장소를 읽을 수 없습니다")
-            report.detail = inside.trimmed
+        report.latestTag = latest.tag
+        report.latestVersion = latest.version.map { text(for: $0) } ?? latest.tag
+        report.pageURL = latest.pageURL
+        if let asset = latest.installerAsset {
+            report.assetURL = asset.url
+            report.assetName = asset.name
+        }
+
+        // A development build is not compared at all: it is newer or older by
+        // accident, and replacing it would throw away the developer's work.
+        guard report.isReleaseBuild else {
+            report.state = .development("릴리스 빌드가 아닙니다 (개발 체크아웃에서 빌드)")
             return report
         }
 
-        var branch = source.branch
-        if branch.isEmpty {
-            let current = runner.run(["rev-parse", "--abbrev-ref", "HEAD"], in: source.repoPath)
-            branch = current.trimmed
-        }
-        guard !branch.isEmpty, branch != "HEAD" else {
-            report.state = .failed("브랜치를 알 수 없습니다 (detached HEAD?)")
-            return report
-        }
-        report.branch = branch
-
-        let local = runner.run(["rev-parse", "--short", "HEAD"], in: source.repoPath)
-        report.localCommit = local.trimmed
-
-        let status = runner.run(["status", "--porcelain", "--untracked-files=no"], in: source.repoPath)
-        report.dirtyFiles = UpdateMath.countTrackedChanges(status.output)
-
-        let remotes = runner.run(["remote"], in: source.repoPath)
-        let knownRemotes = remotes.output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard knownRemotes.contains(source.remote) else {
-            report.state = .failed("원격이 없습니다: " + source.remote + " (git remote add " + source.remote + " <url>)")
-            report.detail = knownRemotes.joined(separator: ", ")
-            return report
-        }
-
-        let fetch = runner.run(["fetch", "--quiet", "--prune", source.remote], in: source.repoPath, timeout: 45)
-        guard fetch.ok else {
-            report.state = .failed("git fetch 실패: " + String(fetch.output.suffix(300)))
-            return report
-        }
-
-        let upstream = source.remote + "/" + branch
-        let counts = runner.run(["rev-list", "--left-right", "--count", "HEAD..." + upstream], in: source.repoPath)
-        guard let parsed = UpdateMath.parseAheadBehind(counts.output) else {
-            report.state = .failed("원격 브랜치를 찾을 수 없습니다: " + upstream)
-            report.detail = counts.trimmed
-            return report
-        }
-        report.ahead = parsed.ahead
-        report.behind = parsed.behind
-        let tip = runner.run(["rev-parse", "--short", upstream], in: source.repoPath)
-        report.remoteCommit = tip.trimmed
-        report.state = UpdateMath.classify(ahead: report.ahead, behind: report.behind,
-                                           dirtyFiles: report.dirtyFiles,
-                                           installedCommit: report.installedCommit,
-                                           localCommit: report.localCommit)
+        report.state = UpdateMath.classify(current: ReleaseVersion(report.currentTag),
+                                           latest: latest.version,
+                                           asset: latest.installerAsset)
         return report
     }
 
-    /// Hands the work to scripts/update.sh so this process can exit: the script
-    /// fast-forwards, rebuilds, replaces /Applications/LaTeXSnip.app and
-    /// relaunches it. Returns false when the script is missing.
-    @discardableResult
-    public func applyInBackground(source: UpdateSource) -> Bool {
-        let script = source.repoPath + "/scripts/update.sh"
-        guard fileManager.isExecutableFile(atPath: script) else { return false }
-
-        let logURL = fileManager.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/LaTeXSnip-update.log")
-        fileManager.createFile(atPath: logURL.path, contents: nil)
-        guard let handle = try? FileHandle(forWritingTo: logURL) else { return false }
-        _ = try? handle.seekToEnd()
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [script, source.repoPath, source.remote, source.branch]
-        process.standardOutput = handle
-        process.standardError = handle
-        process.standardInput = FileHandle.nullDevice
-        var environment = ProcessInfo.processInfo.environment
-        environment["LATEXSNIP_UPDATE_INTERACTIVE"] = "0"
-        process.environment = environment
-        do {
-            try process.run()
-        } catch {
-            return false
-        }
-        return true
+    private func text(for version: ReleaseVersion) -> String {
+        version.components.map(String.init).joined(separator: ".")
     }
 
-    /// Runs the same script in the foreground and returns its exit status, so a
-    /// terminal update shows the build output (CLI --update-apply).
-    public func applyInForeground(source: UpdateSource) -> Int32 {
-        let script = source.repoPath + "/scripts/update.sh"
-        guard fileManager.isExecutableFile(atPath: script) else {
-            FileHandle.standardError.write(Data("update.sh 를 찾을 수 없습니다: \(script)\n".utf8))
-            return 2
+    /// Downloads and stages the release, then hands the swap to a detached
+    /// shell so this process can quit before its bundle is replaced.
+    @discardableResult
+    public func apply(report: UpdateReport, installURL: URL = Updater.defaultInstallURL,
+                      relaunch: Bool = true) -> Bool {
+        guard report.canApply, let remote = URL(string: report.assetURL) else { return false }
+        let installer = ReleaseInstaller()
+        switch installer.stage(assetURL: remote, expectedVersion: report.latestVersion) {
+        case .failure(let error):
+            Log.shared.write("update: stage failed: " + error.message)
+            return false
+        case .success(let staged):
+            Log.shared.write("update: staged \(report.latestTag) at \(staged.app.path)")
+            return installer.install(staged: staged, to: installURL, relaunch: relaunch)
         }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [script, source.repoPath, source.remote, source.branch]
-        var environment = ProcessInfo.processInfo.environment
-        environment["LATEXSNIP_UPDATE_INTERACTIVE"] = "1"
-        process.environment = environment
-        do {
-            try process.run()
-        } catch {
-            FileHandle.standardError.write(Data("update.sh 실행 실패: \(error.localizedDescription)\n".utf8))
-            return 2
+    }
+
+    /// Runs the whole thing in the foreground (CLI `--update-apply`).
+    public func applySynchronously(report: UpdateReport, installURL: URL,
+                                   relaunch: Bool) -> Int32 {
+        guard report.canApply, let remote = URL(string: report.assetURL) else {
+            FileHandle.standardError.write(Data(("적용할 수 없습니다: " + report.summary + "\n").utf8))
+            return 3
         }
-        process.waitUntilExit()
-        return process.terminationStatus
+        let installer = ReleaseInstaller()
+        switch installer.stage(assetURL: remote, expectedVersion: report.latestVersion) {
+        case .failure(let error):
+            FileHandle.standardError.write(Data(("내려받기 실패: " + error.message + "\n").utf8))
+            return 1
+        case .success(let staged):
+            let ok = installer.install(staged: staged, to: installURL, relaunch: relaunch)
+            return ok ? 0 : 1
+        }
+    }
+
+    public static var defaultInstallURL: URL {
+        URL(fileURLWithPath: "/Applications/LaTeXSnip.app")
     }
 }

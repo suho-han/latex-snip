@@ -73,8 +73,11 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --recognize <png> [--scale N]            한 장만 인식해 LaTeX 출력
   LaTeXSnip --upscale <png> [--scale N] [--out p]    모델에 보낼 확대본만 저장 (데모용)
   LaTeXSnip --backends         이 빌드가 제공하는 엔진 목록
-  LaTeXSnip --update-check     git 원격에 새 커밋이 있는지 확인 (--json: 기계용 출력)
-  LaTeXSnip --update-apply     fast-forward + 재빌드 + /Applications 재설치 + 재실행
+  LaTeXSnip --update-check     공개 릴리스 피드에 새 버전이 있는지 확인 (--json: 기계용 출력)
+  LaTeXSnip --update-apply     릴리스 zip 내려받기 → 서명·버전 검증 → 설치 → 재실행
+  LaTeXSnip --release-feed <url>  업데이트 확인에 쓸 피드 (파일 경로나 http 주소)
+  LaTeXSnip --install-dir <dir>   --update-apply 가 설치할 상위 폴더 (기본 /Applications)
+  LaTeXSnip --relaunch            설치 후 앱을 다시 실행 (--install-dir 를 쓸 때 기본 꺼짐)
   LaTeXSnip --repo <경로>      업데이트 소스 저장소를 이 실행에서만 지정
   LaTeXSnip --version
   LaTeXSnip --help
@@ -120,8 +123,12 @@ if let prompt = value(for: "--prompt", in: arguments) {
     SettingsStore.Overrides.prompt = prompt
 }
 
-if let repo = value(for: "--repo", in: arguments) {
-    SettingsStore.Overrides.updateRepoPath = repo
+if let feedURL = value(for: "--release-feed", in: arguments) {
+    SettingsStore.Overrides.updateFeedURL = feedURL
+}
+
+if let installDir = value(for: "--install-dir", in: arguments) {
+    SettingsStore.Overrides.updateInstallDir = installDir
 }
 
 if arguments.contains("--no-fix") {
@@ -696,20 +703,18 @@ if let path = value(for: "--simulate-snip", in: arguments) {
 }
 
 if arguments.contains("--update-check") || arguments.contains("--update-apply") {
-    guard let source = Updater.resolveSource(configuredPath: settings.updateRepoPath,
-                                             remote: settings.updateRemote,
-                                             branch: "") else {
-        printErr("업데이트 소스를 찾지 못했습니다 — --repo <저장소 경로> 또는 설정의 저장소 경로를 지정하세요")
-        exit(2)
-    }
-    let updater = Updater()
-    let report = updater.check(source: source)
+    let feedURL = SettingsStore.Overrides.updateFeedURL ?? settings.updateFeedURL
+    let updater = Updater(feedURL: feedURL)
+    let report = updater.check()
     if arguments.contains("--json") {
         printOut(report.json())
     } else {
-        printOut("저장소: \(report.repoPath) (\(report.remote)/\(report.branch))")
-        printOut("설치 커밋: \(report.installedCommit.isEmpty ? "알 수 없음" : report.installedCommit) · 체크아웃: \(report.localCommit) · 원격: \(report.remoteCommit.isEmpty ? "?" : report.remoteCommit)")
-        printOut("뒤처진 커밋 \(report.behind)개 · 앞선 커밋 \(report.ahead)개 · 커밋 안 한 수정 \(report.dirtyFiles)개")
+        printOut("릴리스 피드: " + feedURL)
+        printOut("설치본: " + (report.currentTag.isEmpty
+                              ? "\(report.currentVersion) (개발 빌드)"
+                              : "\(report.currentVersion) (\(report.currentTag))"))
+        let latest = report.latestTag.isEmpty ? "없음" : report.latestTag
+        printOut("최신 릴리스: " + latest + (report.assetName.isEmpty ? "" : " · " + report.assetName))
         printOut(report.summary)
         if let checked = report.checkedAt {
             let formatter = DateFormatter()
@@ -722,7 +727,12 @@ if arguments.contains("--update-check") || arguments.contains("--update-apply") 
             printErr("적용할 수 없습니다: " + report.summary)
             exit(3)
         }
-        exit(updater.applyInForeground(source: source))
+        let installDir = SettingsStore.Overrides.updateInstallDir ?? "/Applications"
+        let destination = URL(fileURLWithPath: installDir).appendingPathComponent("LaTeXSnip.app")
+        // A scratch install (tests, drag-install elsewhere) is not relaunched
+        // unless asked: only the /Applications copy is the running app.
+        let relaunch = installDir == "/Applications" || arguments.contains("--relaunch")
+        exit(updater.applySynchronously(report: report, installURL: destination, relaunch: relaunch))
     }
     if case .failed = report.state { exit(1) }
     exit(0)

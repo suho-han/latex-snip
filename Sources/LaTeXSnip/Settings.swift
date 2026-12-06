@@ -63,8 +63,10 @@ public final class SettingsStore {
         public static var bold: Bool?
         /// CLI-only: force the accent check off (`--no-accent-fix`).
         public static var accent: Bool?
-        /// CLI-only: point the update check at another checkout (`--repo`).
-        public static var updateRepoPath: String?
+        /// CLI-only: point the release check at another feed (`--release-feed`).
+        public static var updateFeedURL: String?
+        /// CLI-only: `--update-apply` installs under this folder (`--install-dir`).
+        public static var updateInstallDir: String?
     }
 
     private enum Key {
@@ -89,8 +91,7 @@ public final class SettingsStore {
         static let boldFix = "boldFix"
         static let accentFix = "accentFix"
         static let hasOnboarded = "hasOnboarded"
-        static let updateRepoPath = "updateRepoPath"
-        static let updateRemote = "updateRemote"
+        static let updateFeedURL = "updateFeedURL"
         static let updateAutoCheck = "updateAutoCheck"
         static let updateAutoApply = "updateAutoApply"
         static let updateIntervalMinutes = "updateIntervalMinutes"
@@ -277,34 +278,30 @@ public final class SettingsStore {
         history = items
     }
 
-    // MARK: - git-based updates (see Updater.swift)
+    // MARK: - release-based updates (see Updater.swift / ReleaseFeed.swift)
 
-    /// Checkout that builds this app. Empty means "use the path the build
-    /// embedded in Info.plist" (LaTeXSnipRepoPath).
-    public var updateRepoPath: String {
-        get { Overrides.updateRepoPath ?? (defaults.string(forKey: Key.updateRepoPath) ?? "") }
-        set { defaults.set(newValue, forKey: Key.updateRepoPath) }
-    }
-
-    public var updateRemote: String {
+    /// Release feed the app asks anonymously. Empty means the GitHub
+    /// "latest release" endpoint of the project.
+    public var updateFeedURL: String {
         get {
-            let stored = defaults.string(forKey: Key.updateRemote) ?? ""
-            return stored.isEmpty ? "origin" : stored
+            let stored = (defaults.string(forKey: Key.updateFeedURL) ?? "").trimmingCharacters(in: .whitespaces)
+            return stored.isEmpty ? ReleaseFeed.defaultURL : stored
         }
-        set { defaults.set(newValue, forKey: Key.updateRemote) }
+        set { defaults.set(newValue.trimmingCharacters(in: .whitespaces), forKey: Key.updateFeedURL) }
     }
 
-    /// Asking the remote whether there is something new is cheap and harmless
-    /// (git fetch only), so it is on by default.
+    /// Asking whether a release exists is one small anonymous HTTP request, so
+    /// it is on by default.
     public var updateAutoCheck: Bool {
         get { defaults.object(forKey: Key.updateAutoCheck) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.updateAutoCheck) }
     }
 
-    /// Applying means "quit, rebuild, replace /Applications, relaunch". That is
-    /// a big action, so it is opt-in and off by default.
+    /// Applying installs a signed release zip and reopens the app. It only ever
+    /// happens for release builds, and a capture in progress defers it, so it
+    /// is on by default; the switch in settings turns it off.
     public var updateAutoApply: Bool {
-        get { defaults.object(forKey: Key.updateAutoApply) as? Bool ?? false }
+        get { defaults.object(forKey: Key.updateAutoApply) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.updateAutoApply) }
     }
 

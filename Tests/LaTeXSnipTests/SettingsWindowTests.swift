@@ -27,7 +27,7 @@ final class SettingsWindowTests: XCTestCase {
         let suite = "latexsnip.tests." + UUID().uuidString
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let store = SettingsStore(suite: suite)
-        store.updateRepoPath = "/tmp/example-repo"
+        store.updateFeedURL = "http://127.0.0.1:9/latest.json"
         store.updateAutoCheck = true
         store.updateAutoApply = false
         store.updateIntervalMinutes = 60
@@ -41,7 +41,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(buttonTitles.contains("지금 확인"), "manual check button: \(buttonTitles)")
 
         let fieldValues = views.compactMap { ($0 as? NSTextField)?.stringValue }
-        XCTAssertTrue(fieldValues.contains("/tmp/example-repo"), "repo path is shown: \(fieldValues)")
+        XCTAssertTrue(fieldValues.contains("http://127.0.0.1:9/latest.json"), "feed override is shown: \(fieldValues)")
         let popups = views.compactMap { $0 as? NSPopUpButton }
         XCTAssertTrue(popups.contains { $0.titleOfSelectedItem == "1시간" }, "interval popup shows the saved value")
     }
@@ -60,7 +60,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(store.updateAutoCheck, "periodic check stays on")
         XCTAssertFalse(store.updateAutoApply, "auto-apply stays off unless it is turned on")
         XCTAssertEqual(store.updateIntervalMinutes, 360, "the popup falls back to the 6h default")
-        XCTAssertEqual(store.updateRemote, "origin")
+        XCTAssertEqual(store.updateFeedURL, ReleaseFeed.defaultURL, "an empty feed field means the public release feed")
     }
 
     func testSavingWritesTheSwitchesBack() throws {

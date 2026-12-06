@@ -3,143 +3,212 @@ import XCTest
 
 final class UpdaterTests: XCTestCase {
 
-    // MARK: - pure decisions
+    // MARK: - version parsing and ordering
 
-    func testParseAheadBehindReadsLeftRightCounts() {
-        XCTAssertEqual(UpdateMath.parseAheadBehind("3\t7\n")?.ahead, 3)
-        XCTAssertEqual(UpdateMath.parseAheadBehind("3\t7\n")?.behind, 7)
-        XCTAssertEqual(UpdateMath.parseAheadBehind("0 4")?.behind, 4)
-        XCTAssertNil(UpdateMath.parseAheadBehind(""))
-        XCTAssertNil(UpdateMath.parseAheadBehind("fatal: bad revision 'HEAD...origin/main'"))
+    func testVersionParsesPrefixesSuffixesAndShortForms() {
+        XCTAssertEqual(ReleaseVersion("v0.1.2")?.components, [0, 1, 2])
+        XCTAssertEqual(ReleaseVersion("0.1.2")?.components, [0, 1, 2])
+        XCTAssertEqual(ReleaseVersion("1.0")?.components, [1, 0])
+        XCTAssertEqual(ReleaseVersion("v2")?.components, [2])
+        XCTAssertEqual(ReleaseVersion("1.0.0-beta.2")?.isPrerelease, true)
+        XCTAssertEqual(ReleaseVersion("1.0.0+build7")?.components, [1, 0, 0])
+        XCTAssertNil(ReleaseVersion(""))
+        XCTAssertNil(ReleaseVersion("v"))
+        XCTAssertNil(ReleaseVersion("latest"))
+        XCTAssertNil(ReleaseVersion("1.x.0"))
     }
 
-    func testClassifyKeepsLocalWorkSafe() {
-        XCTAssertEqual(UpdateMath.classify(ahead: 0, behind: 0, dirtyFiles: 0), .upToDate)
-        XCTAssertEqual(UpdateMath.classify(ahead: 0, behind: 2, dirtyFiles: 0), .available)
-        XCTAssertEqual(UpdateMath.classify(ahead: 0, behind: 2, dirtyFiles: 1), .blocked("커밋하지 않은 수정 1개"))
-        if case .blocked = UpdateMath.classify(ahead: 1, behind: 0, dirtyFiles: 0) {
+    func testVersionOrderingComparesNumbersNotText() {
+        let ordered = ["v0.1.0", "v0.1.2", "v0.2.0", "v0.10.0", "v1.0.0"]
+        for (index, text) in ordered.enumerated() {
+            guard let version = ReleaseVersion(text) else { return XCTFail("parse " + text) }
+            for later in ordered[(index + 1)...] {
+                guard let other = ReleaseVersion(later) else { return XCTFail("parse " + later) }
+                XCTAssertLessThan(version, other, text + " < " + later)
+                XCTAssertGreaterThan(other, version, later + " > " + text)
+            }
+        }
+        XCTAssertEqual(ReleaseVersion("v1.0"), ReleaseVersion("v1.0.0"), "trailing zeroes are the same version")
+        // a pre-release never outranks the release with the same numbers
+        XCTAssertLessThan(ReleaseVersion("v1.0.0-rc1")!, ReleaseVersion("v1.0.0")!)
+        XCTAssertLessThan(ReleaseVersion("v1.0.0-beta")!, ReleaseVersion("v1.0.0-rc1")!)
+    }
+
+    // MARK: - feed decoding
+
+    func testFeedDecodesTheLatestReleaseObject() throws {
+        let json = """
+        {
+          "tag_name": "v0.2.0",
+          "name": "LaTeXSnip 0.2.0",
+          "html_url": "https://github.com/suho-han/latex-snip/releases/tag/v0.2.0",
+          "published_at": "2026-12-06T10:00:00Z",
+          "assets": [
+            {"name": "LaTeXSnip-0.2.0.zip", "browser_download_url": "https://example.com/LaTeXSnip-0.2.0.zip", "size": 1900000},
+            {"name": "LaTeXSnip-0.2.0.zip.sha256", "browser_download_url": "https://example.com/sha", "size": 64}
+          ]
+        }
+        """
+        let info = try ReleaseFeed.parse(Data(json.utf8)).get()
+        XCTAssertEqual(info.tag, "v0.2.0")
+        XCTAssertEqual(info.version?.components, [0, 2, 0])
+        XCTAssertEqual(info.title, "LaTeXSnip 0.2.0")
+        XCTAssertNotNil(info.publishedAt)
+        XCTAssertEqual(info.assets.count, 2)
+        // the checksum file must not be picked as the installer
+        XCTAssertEqual(info.installerAsset?.name, "LaTeXSnip-0.2.0.zip")
+        XCTAssertEqual(info.installerAsset?.url, "https://example.com/LaTeXSnip-0.2.0.zip")
+    }
+
+    func testFeedRejectsObjectsWithoutATag() {
+        XCTAssertThrowsError(try ReleaseFeed.parse(Data("{\"name\": \"no tag\"}".utf8)).get())
+        XCTAssertThrowsError(try ReleaseFeed.parse(Data("not json".utf8)).get())
+        XCTAssertThrowsError(try ReleaseFeed.parse(Data("{}".utf8)).get())
+    }
+
+    func testMissingReleaseIsReportedAsNotFound() throws {
+        let root = try makeTempDirectory("feed")
+        let feed = ReleaseFeed(url: root.appendingPathComponent("missing.json").path)
+        guard case .failure(let error) = feed.fetch() else {
+            return XCTFail("a missing feed file must fail")
+        }
+        XCTAssertEqual(error, .notFound)
+        XCTAssertEqual(error.message, "릴리스가 없거나 저장소가 비공개입니다")
+    }
+
+    // MARK: - the decision
+
+    func testClassifyKeepsDevelopmentBuildsUntouched() {
+        let latest = ReleaseVersion("9.9.9")
+        let asset = ReleaseAsset(name: "LaTeXSnip-9.9.9.zip", url: "https://example.com/a.zip")
+        if case .development = UpdateMath.classify(current: nil, latest: latest, asset: asset) {
         } else {
-            XCTFail("a local commit must block the fast-forward")
+            XCTFail("a build without a release tag is a development build")
         }
-        // checkout is current but the installed build is an older commit
-        XCTAssertEqual(UpdateMath.classify(ahead: 0, behind: 0, dirtyFiles: 0,
-                                           installedCommit: "aaaaaaa", localCommit: "bbbbbbb"), .available)
-        XCTAssertEqual(UpdateMath.classify(ahead: 0, behind: 0, dirtyFiles: 0,
-                                           installedCommit: "aaaaaaa", localCommit: "aaaaaaa"), .upToDate)
-        XCTAssertEqual(UpdateMath.classify(ahead: 0, behind: 0, dirtyFiles: 0,
-                                           installedCommit: "unknown", localCommit: "bbbbbbb"), .upToDate)
-    }
-
-    func testCountTrackedChangesIgnoresUntrackedFiles() {
-        let porcelain = " M Sources/LaTeXSnip/Settings.swift\n?? stray.txt\nA  added.swift\n"
-        XCTAssertEqual(UpdateMath.countTrackedChanges(porcelain), 2)
-        XCTAssertEqual(UpdateMath.countTrackedChanges(""), 0)
-    }
-
-    func testDiscoverWalksUpToTheRepositoryRoot() throws {
-        let root = try makeTempDirectory("discover")
-        let repo = root.appendingPathComponent("latex-snip")
-        let nested = repo.appendingPathComponent("dist/LaTeXSnip.app/Contents/MacOS")
-        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git"), withIntermediateDirectories: true)
-
-        XCTAssertEqual(UpdateSource.discover([nested.path]), repo.path)
-        XCTAssertEqual(UpdateSource.discover(["", nested.path]), repo.path)
-        XCTAssertNil(UpdateSource.discover([root.path]))
-    }
-
-    func testResolveSourcePrefersTheConfiguredPath() throws {
-        let configured = try makeTempDirectory("configured")
-        let bundled = try makeTempDirectory("bundled")
-        for url in [configured, bundled] {
-            try FileManager.default.createDirectory(at: url.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        XCTAssertEqual(UpdateMath.classify(current: ReleaseVersion("0.1.0"), latest: ReleaseVersion("0.1.0"), asset: asset),
+                       .upToDate)
+        XCTAssertEqual(UpdateMath.classify(current: ReleaseVersion("0.1.0"), latest: ReleaseVersion("0.1.1"), asset: asset),
+                       .available)
+        XCTAssertEqual(UpdateMath.classify(current: ReleaseVersion("0.1.2"), latest: ReleaseVersion("0.1.1"), asset: asset),
+                       .upToDate, "a newer local build is not downgraded")
+        XCTAssertEqual(UpdateMath.classify(current: ReleaseVersion("0.1.0"), latest: ReleaseVersion("0.2.0"), asset: nil),
+                       .blocked("릴리스 0.2.0 에 설치 파일(zip)이 없습니다"))
+        if case .failed = UpdateMath.classify(current: ReleaseVersion("0.1.0"), latest: nil, asset: nil) {
+        } else {
+            XCTFail("an unreadable release tag must be reported, not guessed")
         }
-        let source = Updater.resolveSource(configuredPath: configured.path, remote: "upstream", branch: "dev",
-                                           bundleRepoPath: bundled.path, currentDirectory: bundled.path)
-        XCTAssertEqual(source?.repoPath, configured.path)
-        XCTAssertEqual(source?.remote, "upstream")
-        XCTAssertEqual(source?.branch, "dev")
     }
 
-    // MARK: - real git
-
-    func testCheckReportsBehindAndBlocksADirtyCheckout() throws {
-        let root = try makeTempDirectory("repos")
-        let origin = root.appendingPathComponent("origin.git")
-        let work = root.appendingPathComponent("work")
-        let clone = root.appendingPathComponent("clone")
-
-        git(["init", "--bare", "-b", "main", origin.path], in: root.path)
-        git(["clone", origin.path, work.path], in: root.path)
-        try commit(file: "a.txt", text: "one", in: work.path, message: "first")
-        git(["push", "-u", "origin", "main"], in: work.path)
-        git(["clone", origin.path, clone.path], in: root.path)
-
-        let updater = Updater()
-        let source = UpdateSource(repoPath: clone.path, remote: "origin", branch: "main")
-
-        var report = updater.check(source: source)
-        XCTAssertEqual(report.state, .upToDate, report.summary)
-        XCTAssertEqual(report.behind, 0)
-        XCTAssertEqual(report.branch, "main")
-        XCTAssertEqual(report.localCommit.count, 7)
-        XCTAssertFalse(report.canApply)
-
-        try commit(file: "b.txt", text: "two", in: work.path, message: "second")
-        git(["push", "origin", "main"], in: work.path)
-
-        report = updater.check(source: source)
-        XCTAssertEqual(report.state, .available, report.summary)
-        XCTAssertEqual(report.behind, 1)
-        XCTAssertEqual(report.ahead, 0)
-        XCTAssertEqual(report.remoteCommit.count, 7)
-        XCTAssertNotEqual(report.remoteCommit, report.localCommit)
-        XCTAssertTrue(report.summary.contains("업데이트 1개 커밋"), report.summary)
-        XCTAssertTrue(report.json().contains("\"state\": \"available\""), report.json())
-        XCTAssertTrue(report.json().contains("\"behind\": \"1\""), report.json())
+    func testReportSpeaksToUsersAndMachines() {
+        var report = UpdateReport()
+        report.state = .available
+        report.currentVersion = "0.1.0"
+        report.currentTag = "v0.1.0"
+        report.latestVersion = "0.2.0"
+        report.latestTag = "v0.2.0"
+        report.assetName = "LaTeXSnip-0.2.0.zip"
+        report.assetURL = "https://example.com/LaTeXSnip-0.2.0.zip"
+        XCTAssertTrue(report.userSummary.contains("0.2.0"), report.userSummary)
+        XCTAssertFalse(report.userSummary.contains("v0.2.0"), "the menu does not show raw tags: " + report.userSummary)
         XCTAssertTrue(report.canApply)
+        let json = report.json()
+        XCTAssertTrue(json.contains("\"state\": \"available\""), json)
+        XCTAssertTrue(json.contains("\"canApply\": \"true\""), json)
+        XCTAssertTrue(json.contains("\"assetURL\": \"https://example.com/LaTeXSnip-0.2.0.zip\""), json)
 
-        // an uncommitted change must stop the automatic apply
-        try "local edit".write(to: clone.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
-        report = updater.check(source: source)
-        XCTAssertEqual(report.state, .blocked("커밋하지 않은 수정 1개"), report.summary)
-        XCTAssertFalse(report.canApply)
+        var development = UpdateReport()
+        development.state = .development("릴리스 빌드가 아닙니다")
+        development.currentVersion = "0.1.0"
+        XCTAssertFalse(development.canApply)
+        XCTAssertTrue(development.userSummary.contains("개발 빌드"), development.userSummary)
     }
 
-    func testCheckFailsWithoutARemote() throws {
-        let root = try makeTempDirectory("noremote")
-        git(["init", "-b", "main", root.path], in: root.path)
-        let report = Updater().check(source: UpdateSource(repoPath: root.path))
-        if case .failed(let reason) = report.state {
-            XCTAssertTrue(reason.contains("원격이 없습니다"), reason)
+    // MARK: - checking a feed end to end (file-backed feed, no network)
+
+    func testCheckReportsAvailableFromAFileFeed() throws {
+        let root = try makeTempDirectory("check")
+        let zip = root.appendingPathComponent("LaTeXSnip-0.1.1.zip")
+        try Data("zip".utf8).write(to: zip)
+        let feedURL = try writeFeed(in: root, tag: "v0.1.1", assetName: "LaTeXSnip-0.1.1.zip", assetPath: zip.path)
+
+        let updater = Updater(feedURL: feedURL)
+        let report = updater.check()
+        // The test bundle carries no LaTeXSnipReleaseTag, so it is a dev build.
+        XCTAssertFalse(report.isReleaseBuild)
+        if case .development = report.state {
         } else {
-            XCTFail("expected a failure, got " + report.summary)
+            XCTFail("expected a development build, got " + report.summary)
         }
+        XCTAssertEqual(report.latestTag, "v0.1.1", "the feed is still read for a development build")
+        XCTAssertFalse(report.canApply, "a development build must never be replaced")
+    }
+
+    func testClassifyAgainstTheFeedAssetUsesTheReleaseZip() throws {
+        let root = try makeTempDirectory("asset")
+        let feedURL = try writeFeed(in: root, tag: "v0.3.0", assetName: "LaTeXSnip-0.3.0.zip", assetPath: "/tmp/x.zip")
+        let info = try ReleaseFeed(url: feedURL).fetch().get()
+        let state = UpdateMath.classify(current: ReleaseVersion("0.2.0"), latest: info.version, asset: info.installerAsset)
+        XCTAssertEqual(state, .available)
+        XCTAssertEqual(info.installerAsset?.name, "LaTeXSnip-0.3.0.zip")
+    }
+
+    // MARK: - installer verification
+
+    func testInstallerRejectsAnAppWhoseVersionDiffers() throws {
+        let app = try makeFakeApp(version: "0.1.0", bundleID: "dev.suhohan.LaTeXSnip")
+        let failure = ReleaseInstaller().verify(app: app, expectedVersion: "0.2.0")
+        XCTAssertEqual(failure?.message.contains("버전이 다릅니다"), true, failure?.message ?? "no failure")
+    }
+
+    func testInstallerRejectsAnotherBundle() throws {
+        let app = try makeFakeApp(version: "0.2.0", bundleID: "com.example.Other")
+        let failure = ReleaseInstaller().verify(app: app, expectedVersion: "0.2.0")
+        XCTAssertEqual(failure?.message.contains("다른 앱입니다"), true, failure?.message ?? "no failure")
+    }
+
+    func testInstallerRejectsAnUnsignedBundle() throws {
+        let app = try makeFakeApp(version: "0.2.0", bundleID: "dev.suhohan.LaTeXSnip")
+        let failure = ReleaseInstaller().verify(app: app, expectedVersion: "0.2.0")
+        // unsigned or signed by an unexpected identity: both must be refused
+        XCTAssertNotNil(failure, "an unsigned bundle must not be installed")
+        XCTAssertTrue(failure?.message.contains("서명") == true, failure?.message ?? "no failure")
     }
 
     // MARK: - helpers
 
     private func makeTempDirectory(_ name: String) throws -> URL {
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("latexsnip-update-" + name + "-" + UUID().uuidString)
+            .appendingPathComponent("latexsnip-release-" + name + "-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }
 
-    @discardableResult
-    private func git(_ arguments: [String], in directory: String) -> Int32 {
-        let args = ["-c", "user.name=UpdaterTests", "-c", "user.email=tests@example.com",
-                    "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"] + arguments
-        let result = GitRunner().run(args, in: directory)
-        XCTAssertTrue(result.ok, "git " + arguments.joined(separator: " ") + " failed: " + result.output)
-        return result.status
+    private func writeFeed(in root: URL, tag: String, assetName: String, assetPath: String) throws -> String {
+        let json: [String: Any] = [
+            "tag_name": tag,
+            "name": "LaTeXSnip " + tag,
+            "html_url": "https://example.com/release",
+            "assets": [["name": assetName, "browser_download_url": assetPath, "size": 3]],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let url = root.appendingPathComponent("release.json")
+        try data.write(to: url)
+        return url.path
     }
 
-    private func commit(file: String, text: String, in directory: String, message: String) throws {
-        let url = URL(fileURLWithPath: directory).appendingPathComponent(file)
-        try text.write(to: url, atomically: true, encoding: .utf8)
-        git(["add", file], in: directory)
-        git(["commit", "-m", message], in: directory)
+    private func makeFakeApp(version: String, bundleID: String) throws -> URL {
+        let root = try makeTempDirectory("app")
+        let app = root.appendingPathComponent("LaTeXSnip.app")
+        let contents = app.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": bundleID,
+            "CFBundleShortVersionString": version,
+            "CFBundleExecutable": "LaTeXSnip",
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: contents.appendingPathComponent("Info.plist"))
+        return app
     }
 }

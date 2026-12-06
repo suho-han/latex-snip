@@ -119,8 +119,7 @@ final class SettingsViewController: NSViewController {
     private let warmupCheck = BrandSwitch(title: "시작할 때 모델 미리 데우기",
                                           subtitle: "첫 캡처가 빨라집니다")
     private let statusLabel = NSTextField(labelWithString: "")
-    private let updateRepoField = NSTextField()
-    private let updateRemoteField = NSTextField()
+    private let updateFeedField = NSTextField()
     private let updateCheckCheck = BrandSwitch(title: "새 버전이 있는지 주기적으로 확인",
                                                subtitle: "새 버전이 있으면 메뉴에서 알려드립니다")
     private let updateApplyCheck = BrandSwitch(title: "새 버전 자동 적용",
@@ -434,12 +433,8 @@ final class SettingsViewController: NSViewController {
         ]
 
         // 고급(개발자): 기본 화면에는 나오지 않고 아래 "고급" 버튼으로 연다.
-        updateRepoField.translatesAutoresizingMaskIntoConstraints = false
-        updateRemoteField.translatesAutoresizingMaskIntoConstraints = false
-        let repoBox = fieldBox(updateRepoField, placeholder: "~/Projects/latex-snip (비우면 빌드할 때 넣은 경로)")
-        let remoteBox = fieldBox(updateRemoteField, placeholder: "origin")
-        remoteBox.widthAnchor.constraint(equalToConstant: 160).isActive = true
-        updateRemoteField.widthAnchor.constraint(equalToConstant: 138).isActive = true
+        updateFeedField.translatesAutoresizingMaskIntoConstraints = false
+        let feedBox = fieldBox(updateFeedField, placeholder: "비우면 GitHub 최신 릴리스")
 
         let logButton = BrandButton(title: "로그 열기", weight: .ghost, target: self, action: #selector(openLog))
         let updateLogButton = BrandButton(title: "업데이트 로그", weight: .ghost, target: self, action: #selector(openUpdateLog))
@@ -455,8 +450,7 @@ final class SettingsViewController: NSViewController {
             fieldRow("모델", modelBox),
             fieldRow("Base URL", baseURLBox),
             divider(),
-            fieldRow("저장소 경로", repoBox),
-            fieldRow("원격", remoteBox, stretch: false),
+            fieldRow("릴리스 피드", feedBox),
             divider(),
             updateApplyCheck,
             divider(),
@@ -661,8 +655,8 @@ final class SettingsViewController: NSViewController {
         boldCheck.state = settings.boldFix ? .on : .off
         accentCheck.state = settings.accentFix ? .on : .off
         warmupCheck.state = settings.warmupModel ? .on : .off
-        updateRepoField.stringValue = settings.updateRepoPath
-        updateRemoteField.stringValue = settings.updateRemote
+        updateFeedField.placeholderString = ReleaseFeed.defaultURL
+        updateFeedField.stringValue = settings.updateFeedURL == ReleaseFeed.defaultURL ? "" : settings.updateFeedURL
         updateIntervalPopup.selectItem(at: updateIntervals.firstIndex(of: settings.updateIntervalMinutes) ?? 3)
         updateCheckCheck.state = settings.updateAutoCheck ? .on : .off
         updateApplyCheck.state = settings.updateAutoApply ? .on : .off
@@ -699,8 +693,7 @@ final class SettingsViewController: NSViewController {
     /// Persists just the update fields (the "지금 확인" button must not close
     /// the window the way Save does).
     private func saveUpdateFields() {
-        settings.updateRepoPath = updateRepoField.stringValue.trimmingCharacters(in: .whitespaces)
-        settings.updateRemote = updateRemoteField.stringValue.trimmingCharacters(in: .whitespaces)
+        settings.updateFeedURL = updateFeedField.stringValue.trimmingCharacters(in: .whitespaces)
         settings.updateAutoCheck = updateCheckCheck.state == .on
         settings.updateAutoApply = updateApplyCheck.state == .on
         let index = max(0, min(updateIntervalPopup.indexOfSelectedItem, updateIntervals.count - 1))
@@ -847,8 +840,7 @@ final class SettingsViewController: NSViewController {
         settings.prompt = SettingsStore.defaultPrompt
         settings.hotKeyCode = SettingsStore.defaultHotKeyCode
         settings.hotKeyModifiers = SettingsStore.defaultHotKeyModifiers
-        settings.updateRepoPath = ""
-        settings.updateRemote = "origin"
+        settings.updateFeedURL = ""
         settings.updateAutoCheck = true
         settings.updateAutoApply = false
         settings.updateIntervalMinutes = 360

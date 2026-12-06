@@ -1,13 +1,15 @@
+import AppKit
 import Foundation
 
-/// Periodic update check for the menu bar app.
+/// Periodic release check for the menu bar app.
 ///
 /// Policy:
+/// - the channel is *releases only* (`/releases/latest`, anonymous): a build
+///   made from a checkout is a development build and is never replaced;
 /// - checking is on by default (every 6 hours, first check 20 s after launch);
-/// - applying is opt-in: the toggle must be on, the checkout must be clean and
-///   no snip may be in flight;
-/// - the app never builds its own replacement: it hands over to
-///   scripts/update.sh, which fast-forwards, rebuilds, installs and relaunches.
+/// - an available release is installed when the toggle is on and no snip is in
+///   flight; the app stages the zip, verifies it, then lets a detached shell
+///   swap the bundle and reopen it.
 public final class UpdateScheduler {
 
     public static let shared = UpdateScheduler()
@@ -18,7 +20,8 @@ public final class UpdateScheduler {
     public static let minimumInterval: TimeInterval = 60
 
     private let settings: SettingsStore
-    private let updater: Updater
+    /// Built per check so a feed changed in settings takes effect immediately.
+    private var updater: Updater
     private var timer: Timer?
     private var firstCheck: DispatchWorkItem?
 
@@ -30,15 +33,9 @@ public final class UpdateScheduler {
     /// Set by the app so an in-flight snip is not replaced under the user.
     public var isIdle: () -> Bool = { true }
 
-    public init(settings: SettingsStore = .shared, updater: Updater = Updater()) {
+    public init(settings: SettingsStore = .shared, updater: Updater? = nil) {
         self.settings = settings
-        self.updater = updater
-    }
-
-    public var source: UpdateSource? {
-        Updater.resolveSource(configuredPath: settings.updateRepoPath,
-                              remote: settings.updateRemote,
-                              branch: "")
+        self.updater = updater ?? Updater(feedURL: settings.updateFeedURL)
     }
 
     public func start() {
@@ -59,7 +56,7 @@ public final class UpdateScheduler {
         timer.tolerance = min(60, interval * 0.1)
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        Log.shared.write("update: scheduled check every \(Int(interval))s, first in \(Int(UpdateScheduler.firstCheckDelay))s, auto-apply=\(settings.updateAutoApply)")
+        Log.shared.write("update: release check every \(Int(interval))s, first in \(Int(UpdateScheduler.firstCheckDelay))s, auto-apply=\(settings.updateAutoApply), feed=\(settings.updateFeedURL)")
     }
 
     public func stop() {
@@ -70,10 +67,8 @@ public final class UpdateScheduler {
     }
 
     /// One check. The argument, when given, overrides the saved auto-update
-    /// toggle (the menu item "지금 업데이트" passes true).
+    /// toggle (the menu item "지금 확인" passes true).
     public func checkNow(autoApply: Bool? = nil) {
-        // The check runs git (a fetch to a remote can take seconds), so it never
-        // runs on the main thread; the timer fires there.
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isChecking, !self.isApplying else { return }
             self.isChecking = true
@@ -85,13 +80,8 @@ public final class UpdateScheduler {
     }
 
     private func performCheck(autoApply: Bool?) {
-        guard let source = source else {
-            var missing = UpdateReport()
-            missing.state = .failed("업데이트 소스를 찾지 못했습니다 — 설정에서 저장소 경로를 지정하세요")
-            publish(missing)
-            return
-        }
-        let report = updater.check(source: source)
+        updater = Updater(feedURL: settings.updateFeedURL)
+        let report = updater.check()
         publish(report)
 
         let wantsApply = autoApply ?? settings.updateAutoApply
@@ -99,38 +89,43 @@ public final class UpdateScheduler {
         if !wantsApply {
             reason = "자동 업데이트가 꺼져 있습니다"
         } else if !report.canApply {
-            reason = "적용할 수 없는 상태입니다"
+            reason = "설치할 릴리스가 없습니다"
         } else if !isIdle() {
             reason = "캡처가 진행 중입니다"
         }
         if !reason.isEmpty {
             if report.canApply {
-                Log.shared.write("update: check state=available behind=\(report.behind) auto-apply skipped (\(reason))")
+                Log.shared.write("update: check state=available tag=\(report.latestTag) auto-apply skipped (\(reason))")
             }
             return
         }
-        apply(report: report, source: source)
+        apply(report: report)
     }
 
-    /// Starts scripts/update.sh. The script rebuilds and replaces this app, so
-    /// the current process is finished by install.sh.
-    public func apply(report: UpdateReport, source: UpdateSource) {
+    /// Stages the release and starts the swap. The shell replaces this bundle
+    /// and relaunches the app, which ends this process.
+    public func apply(report: UpdateReport) {
         guard !isApplying else { return }
         guard report.canApply else {
             Log.shared.write("update: apply refused (state=\(report.summary))")
             return
         }
-        let started = updater.applyInBackground(source: source)
+        isApplying = true
+        settings.updateLastSummary = "적용 시작: " + report.summary
+        Log.shared.write("update: applying \(report.summary) asset=\(report.assetName)")
+        let started = updater.apply(report: report)
         if started {
-            // Latched until a later check no longer sees an applyable state:
-            // with a one-minute interval a second build must not start while
-            // scripts/update.sh is still running.
-            isApplying = true
-            settings.updateLastSummary = "적용 시작: " + report.summary
-            Log.shared.write("update: applying \(report.summary) via scripts/update.sh (repo=\(source.repoPath) log=~/Library/Logs/LaTeXSnip-update.log)")
+            HUD.shared.show("업데이트 " + report.latestVersion + " 설치 중 — 곧 다시 실행됩니다", spinning: true, near: nil, duration: 20)
+            // Give the swap script a moment to start, then quit so the bundle
+            // is not busy when it is replaced.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                NSApplication.shared.terminate(nil)
+            }
         } else {
-            settings.updateLastSummary = "update.sh 를 실행하지 못했습니다: " + source.repoPath
-            Log.shared.write("update: cannot start scripts/update.sh in \(source.repoPath)")
+            isApplying = false
+            settings.updateLastSummary = "업데이트를 준비하지 못했습니다 — 로그를 확인하세요"
+            settings.updateLastUserSummary = "업데이트를 준비하지 못했습니다"
+            HUD.shared.show("업데이트를 준비하지 못했습니다", spinning: false, near: nil, duration: 4)
         }
     }
 
@@ -139,7 +134,7 @@ public final class UpdateScheduler {
         settings.updateLastSummary = report.summary
         settings.updateLastUserSummary = report.userSummary
         settings.updateLastCheckedAt = report.checkedAt ?? Date()
-        Log.shared.write("update: check state=\(report.state) local=\(report.localCommit) remote=\(report.remoteCommit) behind=\(report.behind) ahead=\(report.ahead) dirty=\(report.dirtyFiles) installed=\(report.installedCommit)")
+        Log.shared.write("update: check state=\(report.state) current=\(report.currentVersion)/\(report.currentTag.isEmpty ? "dev" : report.currentTag) latest=\(report.latestVersion) tag=\(report.latestTag) canApply=\(report.canApply) detail=\(report.detail)")
         let callback = onReport
         DispatchQueue.main.async { callback?(report) }
     }

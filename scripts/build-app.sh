@@ -40,10 +40,22 @@ if [ -d "$ROOT/Resources/Demos" ]; then
 fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-# The installed app remembers which checkout built it, so the update check can
-# compare "what is installed" with "what the remote has" without guessing.
+# The installed app remembers which checkout built it, so a bug report can name
+# the source. Only HEAD exactly on a release tag makes this a *release* build:
+# the update check never replaces a build made from a working checkout.
 SOURCE_COMMIT="$(/usr/bin/git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 SOURCE_BRANCH="$(/usr/bin/git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+RELEASE_TAG=""
+if [ -n "$LATEXSNIP_RELEASE_TAG" ]; then
+  RELEASE_TAG="$LATEXSNIP_RELEASE_TAG"
+else
+  RELEASE_TAG="$(/usr/bin/git -C "$ROOT" describe --tags --exact-match --match 'v*' 2>/dev/null || true)"
+fi
+if [ -n "$RELEASE_TAG" ]; then
+  echo "==> release build: $RELEASE_TAG"
+else
+  echo "==> development build (no release tag: the updater will not replace it)"
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -86,6 +98,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>$SOURCE_COMMIT</string>
     <key>LaTeXSnipSourceBranch</key>
     <string>$SOURCE_BRANCH</string>
+    <key>LaTeXSnipReleaseTag</key>
+    <string>$RELEASE_TAG</string>
 </dict>
 </plist>
 PLIST

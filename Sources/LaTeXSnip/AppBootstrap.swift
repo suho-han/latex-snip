@@ -195,7 +195,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                           submenu: historyRows),
         ]
         if let report = UpdateScheduler.shared.lastReport, report.canApply {
-            work.append(StatusMenuRow(title: "업데이트 적용",
+            work.append(StatusMenuRow(title: "업데이트 설치",
                                       subtitle: report.userSummary,
                                       style: .accent,
                                       onActivate: { [weak self] in self?.applyUpdateAction() }))
@@ -317,45 +317,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func checkUpdateAction() {
-        guard let source = UpdateScheduler.shared.source else {
-            showUpdateSourceMissing()
-            return
-        }
         HUD.shared.show("업데이트 확인 중…", spinning: true, near: nil, duration: 8)
         UpdateScheduler.shared.onReport = { report in
             HUD.shared.show(report.summary, spinning: false, near: nil, duration: report.canApply ? 8 : 3)
         }
-        DispatchQueue.global(qos: .utility).async {
-            Log.shared.write("update: manual check via menu (repo=\(source.repoPath))")
-            UpdateScheduler.shared.checkNow(autoApply: false)
-        }
+        Log.shared.write("update: manual check via menu")
+        UpdateScheduler.shared.checkNow(autoApply: false)
     }
 
     @objc private func applyUpdateAction() {
-        let report = UpdateScheduler.shared.lastReport
+        guard let report = UpdateScheduler.shared.lastReport, report.canApply else {
+            checkUpdateAction()
+            return
+        }
         let alert = NSAlert()
-        alert.messageText = "업데이트를 적용할까요?"
-        alert.informativeText = (report?.summary ?? "새 커밋을 확인한 뒤 적용합니다.") + "\n\n저장소를 fast-forward 하고(로컬 수정이 있으면 중단) 새로 빌드해 /Applications/LaTeXSnip.app 을 교체한 뒤 앱을 다시 실행합니다. 1~2분 걸리고 그동안은 앱을 쓸 수 없습니다."
+        alert.messageText = "업데이트 " + report.latestVersion + " 을(를) 설치할까요?"
+        alert.informativeText = "릴리스에서 받은 앱을 서명·버전 확인 후 /Applications/LaTeXSnip.app 으로 교체하고 다시 실행합니다. 몇 초면 끝나고, 그동안은 앱을 쓸 수 없습니다."
         alert.addButton(withTitle: "지금 업데이트")
         alert.addButton(withTitle: "취소")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        guard UpdateScheduler.shared.source != nil else {
-            showUpdateSourceMissing()
-            return
-        }
-        HUD.shared.show("업데이트를 시작합니다 — 잠시 뒤 앱이 다시 실행됩니다", spinning: false, near: nil, duration: 6)
-        DispatchQueue.global(qos: .utility).async {
-            UpdateScheduler.shared.checkNow(autoApply: true)
-        }
-    }
-
-    private func showUpdateSourceMissing() {
-        let alert = NSAlert()
-        alert.messageText = "업데이트 소스를 찾지 못했습니다"
-        alert.informativeText = "설정 ▸ 업데이트 소스에 이 앱을 빌드한 git 저장소 경로를 지정하세요.\n예: ~/Projects/latex-snip"
-        alert.addButton(withTitle: "설정 열기")
-        alert.addButton(withTitle: "닫기")
-        if alert.runModal() == .alertFirstButtonReturn { openSettingsAction() }
+        UpdateScheduler.shared.apply(report: report)
     }
 
     @objc private func openSettingsAction() {

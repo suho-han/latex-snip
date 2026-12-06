@@ -67,48 +67,40 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 
 서명 인증서가 없는 기기에서는 ad-hoc 서명이 되고, 그 경우 **다시 빌드할 때마다 화면 기록 권한을 새로 켜야 한다**(위 "화면 기록 권한" 절). 인증서를 그 기기에도 넣으면 이 문제는 사라진다.
 
-## git 자체 업데이트 (주기 확인 + 자동 업데이트)
+## 릴리스와 자동 업데이트
 
-앱은 자기를 빌드한 체크아웃의 git 원격을 스스로 확인하고, 원하면 그 자리에서 새 빌드로 갈아입는다.
+앱은 **릴리스만** 따라간다. 개발 체크아웃에서 빌드한 앱은 스스로를 갈아입지 않는다 — 개발 중에는 `./scripts/install.sh` 로 직접 재설치한다.
 
-    LaTeXSnip --update-check            # 지금 확인 (사람용)
-    LaTeXSnip --update-check --json     # 기계용: state/behind/remoteCommit/installedCommit …
-    LaTeXSnip --update-apply            # fast-forward → 재빌드 → /Applications 교체 → 재실행
+    LaTeXSnip --update-check                 # 지금 확인 (사람용)
+    LaTeXSnip --update-check --json          # 기계용: state/latestTag/asset/canApply …
+    LaTeXSnip --update-apply                 # 내려받기 → 서명·버전 검증 → /Applications 교체 → 재실행
+    LaTeXSnip --update-check --release-feed http://127.0.0.1:28471/latest.json   # 피드 바꿔 보기(테스트)
 
-`--update-check` 는 네 가지로만 답한다.
+`--update-check` 는 다섯 가지로만 답한다.
 
-| state | 뜻 | 자동 적용 |
+| state | 뜻 | 자동 설치 |
 |---|---|---|
-| `up-to-date` | 원격과 같고 설치본도 그 커밋 | – |
-| `available` | 뒤처짐(또는 설치본이 이전 빌드) + 체크아웃 깨끗함 | 한다 |
-| `blocked` | 뒤처졌지만 로컬 커밋·커밋 안 한 수정이 있음 | 하지 않는다 |
-| `failed` | 원격 없음 · 네트워크 · 인증 실패 | 하지 않는다 |
+| `up-to-date` | 설치본이 최신 릴리스 | – |
+| `available` | 더 새 릴리스가 있고 설치 파일(zip)이 있음 | 한다 |
+| `development` | 릴리스 태그 없이 체크아웃에서 빌드함 | 하지 않는다 |
+| `blocked` | 새 릴리스지만 zip 자산이 없음 | 하지 않는다 |
+| `failed` | 피드를 읽지 못함(비공개·없음·네트워크) | 하지 않는다 |
 
 동작 규칙:
 
-- **확인은 기본 켜짐, 6시간 간격**(앱을 켜고 20초 뒤 첫 확인). `git fetch` 만 하므로 원격에 아무것도 쓰지 않는다. 설정 창의 "확인 주기"에서 1분/15분/1시간/6시간/1일 중 고른다.
-- **적용은 기본 꺼짐(opt-in).** 켜 두면 새 커밋이 있을 때 `scripts/update.sh` 가 `fetch → merge --ff-only → build-app.sh → install.sh` 를 실행하고 앱이 새 빌드로 다시 뜬다. 캡처가 진행 중이면 적용하지 않는다.
-- 로컬 커밋이 있거나 커밋하지 않은 수정이 있으면 **아무것도 덮어쓰지 않고 중단**한다(fast-forward 전용). 갈라진 이력은 사람이 판단한다.
-- 설치본은 `Info.plist` 에 자기를 빌드한 경로(`LaTeXSnipRepoPath`)와 커밋(`LaTeXSnipSourceCommit`)을 들고 있다. 저장소를 옮겼으면 설정 창의 "업데이트 소스"에 새 경로를 넣으면 되고, 다시 빌드할 필요는 없다.
-- 로그: `~/Library/Logs/LaTeXSnip.log`(확인 결과 한 줄), `~/Library/Logs/LaTeXSnip-update.log`(적용 과정 전체). 설정 ▸ **고급** ▸ **업데이트 로그** 로 열린다.
-- 메뉴 막대: 새 커밋이 있으면 "업데이트: N개 커밋 — …" 항목이 생기고, 누르면 확인 후 적용한다.
-- 기본 원격은 공개 저장소 `https://github.com/suho-han/latex-snip` 이다. 사설 미러나 다른 원격으로 바꾸려면 `git remote set-url origin <url>` 만 하면 된다(앱은 손대지 않는다).
+- **확인은 기본 켜짐, 6시간 간격**(앱을 켜고 20초 뒤 첫 확인). `https://api.github.com/repos/suho-han/latex-snip/releases/latest` 한 번을 **익명으로** 읽는다 — 앱은 GitHub 토큰을 저장하지 않는다. 그래서 저장소가 공개여야 하고, 비공개면 `failed`("릴리스가 없거나 저장소가 비공개입니다")로 정직하게 끝난다.
+- **적용은 기본 켜짐.** 새 릴리스가 있으면 zip 을 임시 폴더에 받아 ① `CFBundleIdentifier` ② `CFBundleShortVersionString` ③ `codesign --verify --deep --strict` ④ 서명 팀(`XFC9GKL27H`) 을 확인한 뒤에만 `/Applications/LaTeXSnip.app` 을 교체하고 다시 실행한다. 넷 중 하나라도 어긋나면 아무것도 바꾸지 않고 로그에 이유를 남긴다. 설정 창에서 끌 수 있고, 캡처가 진행 중이면 미룬다.
+- **개발 빌드는 절대 교체되지 않는다.** `scripts/build-app.sh` 는 HEAD 가 정확히 `v*` 태그 위에 있을 때만 `Info.plist` 의 `LaTeXSnipReleaseTag` 를 채운다. 태그가 없으면 `development` 로 보고하고 자동 설치는 물론 `--update-apply` 도 거부한다.
+- 설치본은 자기를 빌드한 커밋(`LaTeXSnipSourceCommit`)과 릴리스 태그(`LaTeXSnipReleaseTag`)를 들고 있다. `--update-check` 가 둘 다 보여 준다.
+- 로그: `~/Library/Logs/LaTeXSnip.log`(확인 결과 한 줄, 교체 스크립트 경로). 설정 ▸ **고급** ▸ **업데이트 로그** 로 연다.
+- 메뉴 막대: 새 릴리스가 있으면 "업데이트 설치 — 새 버전 0.2.0 이 있습니다" 항목이 생긴다. 없으면 "업데이트 확인" 에 마지막 결과가 붙는다.
 
-### 자동 업데이트가 안 될 때
+### 릴리스 만들기
 
-    LaTeXSnip --update-check        # 어느 단계에서 막혔는지 먼저 본다
-    tail -20 ~/Library/Logs/LaTeXSnip.log
-    tail -40 ~/Library/Logs/LaTeXSnip-update.log
+    ./scripts/release.sh 0.2.0 --dry-run   # 무엇을 할지 먼저 확인
+    ./scripts/release.sh 0.2.0             # 버전 커밋 → 빌드·서명 → zip → 태그 → gh release create
 
-| 증상 | 원인 | 조치 |
-|---|---|---|
-| `failed` 원격이 없습니다 | zip·복사로 만든 체크아웃 | `git remote add origin <url>` |
-| `failed` git fetch 실패 | 그 기기가 원격에 못 붙는다(원격 Mac 이 꺼져 있거나 ssh 키 없음) | tailscale·ssh 확인, 또는 GitHub 원격으로 바꾼다 |
-| `blocked` 커밋하지 않은 수정 N개 | 체크아웃에 로컬 수정이 있다 | 커밋하거나 stash — 앱은 덮어쓰지 않는다 |
-| `blocked` 로컬 커밋이 원격에 없습니다 | 이력이 갈라졌다 | `git pull --rebase` 로 정리 |
-| 확인은 되는데 적용이 안 된다 | "자동 업데이트"가 꺼져 있다(기본값) | 설정 창에서 켜거나 `--update-apply` |
-| 확인 자체가 안 된다 | "주기적으로 확인"이 꺼져 있다 | 설정 창에서 켜면 다음 시작부터 20초 뒤 첫 확인 |
-
+릴리스는 **① 버전이 올라간 커밋 ② 그 커밋에 붙은 `v<버전>` 태그 ③ `LaTeXSnip-<버전>.zip` 자산** 세 가지가 함께 있어야 성립한다. 스크립트가 셋을 한 번에 만든다(main 이 아니거나 커밋 안 한 수정이 있으면 시작하지 않는다). Homebrew cask 는 같은 zip 을 가리키므로 `packaging/latexsnip.rb.template` 의 `version`/`sha256` 만 갱신하면 된다.
 
 ## 서명 없이 동작하는 이유 (중요)
 
@@ -241,9 +233,10 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     LaTeXSnip --no-bold-fix --recognize f.png        # 굵기 복구 끄기
     LaTeXSnip --no-accent-fix --recognize f.png      # 악센트 확인 끄기
     LaTeXSnip --backends                            # 이 빌드가 제공하는 엔진 목록
-    LaTeXSnip --update-check [--json]               # git 원격에 새 커밋이 있는지
-    LaTeXSnip --update-apply                        # fast-forward + 재빌드 + 재설치 + 재실행
-    LaTeXSnip --repo <경로>                         # 업데이트 소스를 이 실행에서만 지정
+    LaTeXSnip --update-check [--json]               # 공개 릴리스 피드에 새 버전이 있는지
+    LaTeXSnip --update-apply                        # 릴리스 zip 검증 후 설치 + 재실행
+    LaTeXSnip --release-feed <url>                   # 피드를 이 실행에서만 바꾸기 (파일 경로 가능)
+    LaTeXSnip --install-dir <dir>                    # --update-apply 설치 위치 (기본 /Applications)
 
 `--recognize` 는 `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=`, `prose=` 를 stderr로 알려줍니다.
 
@@ -276,8 +269,8 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
       MiniLatex.swift         미니 LaTeX 파서 (frac/sqrt/script/matrix/기호)
       MiniLatexRenderer.swift 미니 LaTeX → CGImage 레이아웃/렌더
       SelfTest.swift          --selftest
-    Tests/LaTeXSnipTests/     141개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그/업데이트/파이프라인)
-    scripts/                  build-app.sh, install.sh, update.sh, make-icon.sh, regress.sh, cask-verify.sh
+    Tests/LaTeXSnipTests/     155개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그/업데이트/파이프라인)
+    scripts/                  build-app.sh, install.sh, release.sh, make-icon.sh, regress.sh, cask-verify.sh
     packaging/                cask 템플릿
 
 ## 개발
@@ -285,9 +278,9 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     /usr/bin/xcrun swift build -c release
     /usr/bin/xcrun swift test
     ./scripts/build-app.sh
-    ./scripts/install.sh
-    ./scripts/update.sh             # 원격 최신으로 fast-forward + 재빌드 + 재설치 (자동 업데이트가 하는 일)
-    LaTeXSnip --update-check        # 설치본/체크아웃/원격 커밋 비교
+    ./scripts/install.sh            # 개발 중에는 수동 재설치 (자동 업데이트는 릴리스만 따라간다)
+    ./scripts/release.sh 0.2.0      # 릴리스 발행 (태그 + zip + gh release)
+    LaTeXSnip --update-check        # 설치본과 최신 릴리스 비교
 
 ## 빈 영역은 모델에 보내지 않는다
 
