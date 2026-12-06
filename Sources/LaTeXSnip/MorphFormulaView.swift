@@ -31,6 +31,7 @@ final class MorphFormulaView: NSView {
         didSet {
             guard progress != oldValue else { return }
             needsDisplay = true
+            needsLayout = true
         }
     }
 
@@ -70,13 +71,19 @@ final class MorphFormulaView: NSView {
 
     override var isFlipped: Bool { false }
 
-    override func draw(_ dirtyRect: NSRect) {
-        // Core Text lays out with y up. The view context is not reliably
-        // oriented (layer backing flips it), so draw into a bitmap of our own
-        // orientation and blit that; AppKit handles the final flip for us.
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        // The bitmap goes in as layer contents: layers show it the right way
+        // up, while a drawing context here is flipped and mirrors it.
         guard bounds.width > 1, bounds.height > 1,
-              let image = renderedImage() else { return }
-        image.draw(in: bounds)
+              let image = renderedImage(),
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            layer?.contents = nil
+            return
+        }
+        layer?.contentsGravity = .resize
+        layer?.contents = cgImage
     }
 
     private var cachedImage: (key: String, image: NSImage)?
@@ -88,12 +95,25 @@ final class MorphFormulaView: NSView {
         let pixelWidth = Int(bounds.width * scale)
         let pixelHeight = Int(bounds.height * scale)
         guard pixelWidth > 0, pixelHeight > 0,
-              let context = CGContext(data: nil, width: pixelWidth, height: pixelHeight,
+              let first = draw(offset: .zero, scale: scale, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+        else { return nil }
+
+        // The layout box is already centred, and an ink-rectangle correction
+        // made it worse (the measured rectangle does not match what the layer
+        // shows), so the typographic centre is what we keep.
+        let cgImage = first
+        let image = NSImage(cgImage: cgImage, size: bounds.size)
+        cachedImage = (key, image)
+        return image
+    }
+
+    private func draw(offset: CGPoint, scale: CGFloat, pixelWidth: Int, pixelHeight: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: pixelWidth, height: pixelHeight,
                                       bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: offset.x, y: offset.y)
 
         let p = min(1, max(0, progress))
         let width = widthOff + (widthOn - widthOff) * p
@@ -121,10 +141,29 @@ final class MorphFormulaView: NSView {
                 laid.draw(context, CGPoint(x: x, y: ladder + item.dyOff - laid.descent))
             }
         }
-        guard let cgImage = context.makeImage() else { return nil }
-        let image = NSImage(cgImage: cgImage, size: bounds.size)
-        cachedImage = (key, image)
-        return image
+        return context.makeImage()
+    }
+
+    /// Ink bounds of a rendered bitmap, in view points (y up).
+    private func inkBounds(of image: CGImage, scale: CGFloat) -> CGRect {
+        guard let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return .zero }
+        let bytesPerRow = image.bytesPerRow
+        let width = image.width
+        let height = image.height
+        var minX = width, maxX = -1, minY = height, maxY = -1
+        for y in 0..<height {
+            let row = y * bytesPerRow
+            for x in 0..<width {
+                // premultiplied RGBA: the alpha byte is enough to find the ink
+                guard bytes[row + x * 4 + 3] > 40 else { continue }
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return .zero }
+        return CGRect(x: CGFloat(minX) / scale, y: CGFloat(minY) / scale,
+                      width: CGFloat(maxX - minX + 1) / scale,
+                      height: CGFloat(maxY - minY + 1) / scale)
     }
 
     // MARK: - Plan

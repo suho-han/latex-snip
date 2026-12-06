@@ -435,7 +435,7 @@ final class CenteredImageView: NSView {
             }
         }
         guard count > 0, maxX >= minX, maxY >= minY else { return nil }
-        let ink = Ink(centroid: CGPoint(x: sumX / count, y: sumY / count),
+        let ink = Ink(centroid: CGPoint(x: CGFloat(minX + maxX) / 2, y: CGFloat(minY + maxY) / 2),
                       extent: CGSize(width: maxX - minX + 1, height: maxY - minY + 1),
                       imageSize: CGSize(width: width, height: height))
         inkCache[key] = ink
