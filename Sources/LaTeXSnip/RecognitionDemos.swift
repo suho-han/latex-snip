@@ -88,10 +88,10 @@ public struct RecognitionDemo {
     }
 }
 
-/// A single card per switch: the picture on the left, an arrow, and the result
-/// the recogniser produced on the right. OFF and ON are not two panels — the
-/// one card swaps its result and label between the two states, so what changes
-/// stays in place. The walk runs by itself and replays on click.
+/// A single card per switch: one big output — the formula the recogniser
+/// returned — with no input picture. OFF and ON are not two panels: the same
+/// card swaps its result and label, and the text slides in when it changes.
+/// The walk runs by itself and replays on click.
 public final class BrandDemoStrip: NSView {
 
     /// Demo harness snapshots must not catch the card mid-swap.
@@ -101,15 +101,26 @@ public final class BrandDemoStrip: NSView {
     private let stateChip = NSTextField(labelWithString: "끔")
     private let noteLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "클릭하면 다시 재생")
-    private let pictureView = NSImageView()
-    private let resultView = NSImageView()
-    private let resultText = NSTextField(labelWithString: "")
-    private var offResult: NSImage?
-    private var onResult: NSImage?
+    private let stage = NSView()
+    private let offPaper = NSView()
+    private let onPaper = NSView()
+    private let offImage = NSImageView()
+    private let onImage = NSImageView()
+    private let offText = NSTextField(labelWithString: "")
+    private let onText = NSTextField(labelWithString: "")
     private var timer: Timer?
     private var showsOn = true
     private var isReplaying = false
     private var fastTicks = 0
+    private var slideTimer: Timer?
+    private var slideStep = 0
+    private var slideFrom: NSView?
+    private var slideTo: NSView?
+
+    /// Steps of the slide (36 ms each) — a timer-driven animation instead of a
+    /// Core Animation one, so the motion is part of the view state itself and
+    /// a screenshot taken mid-transition shows what a person would see.
+    private static let slideSteps = 10
 
     public init(demo: RecognitionDemo) {
         self.demo = demo
@@ -138,103 +149,163 @@ public final class BrandDemoStrip: NSView {
         hint.textColor = Brand.textFaint
         hint.translatesAutoresizingMaskIntoConstraints = false
 
-        let arrow = NSTextField(labelWithString: "\u{2192}")
-        arrow.font = .systemFont(ofSize: 15, weight: .semibold)
-        arrow.textColor = Brand.textFaint
-        arrow.translatesAutoresizingMaskIntoConstraints = false
+        stage.translatesAutoresizingMaskIntoConstraints = false
+        stage.wantsLayer = true
+        stage.layer?.masksToBounds = true
 
-        // Left: the picture (real paper crop, or the input formula rendered).
-        // Left picture: a real paper crop when one exists, otherwise the input
-        // formula rendered. Built step by step; chaining this many optionals in
-        // one expression makes the type checker give up.
-        var picture: NSImage?
-        if let name = demo.on.crop { picture = RecognitionDemo.resource(named: name) }
-        if picture == nil, let name = demo.off.crop { picture = RecognitionDemo.resource(named: name) }
-        if picture == nil, let input = demo.on.input { picture = BrandDemoStrip.render(input) }
-        if picture == nil, let input = demo.off.input { picture = BrandDemoStrip.render(input) }
-        pictureView.image = picture
-        pictureView.imageScaling = .scaleProportionallyDown
-        pictureView.translatesAutoresizingMaskIntoConstraints = false
+        build(paper: offPaper, image: offImage, text: offText, state: demo.off)
+        build(paper: onPaper, image: onImage, text: onText, state: demo.on)
 
-        // Right: the result of whichever state is showing.
-        offResult = demo.off.latex.flatMap { BrandDemoStrip.render($0) }
-        onResult = demo.on.latex.flatMap { BrandDemoStrip.render($0) }
-        resultView.imageScaling = .scaleProportionallyDown
-        resultView.translatesAutoresizingMaskIntoConstraints = false
-
-        resultText.font = Brand.Font.mono(13)
-        resultText.textColor = Brand.text
-        resultText.isHidden = true
-        resultText.translatesAutoresizingMaskIntoConstraints = false
-
-        let picturePaper = BrandDemoStrip.paper(containing: pictureView, height: 46)
-        let resultPaper = BrandDemoStrip.paper(containing: resultView, height: 42)
         addSubview(stateChip)
+        addSubview(stage)
         addSubview(noteLabel)
-        addSubview(picturePaper)
-        addSubview(arrow)
-        addSubview(resultPaper)
-        addSubview(resultText)
         addSubview(hint)
 
         NSLayoutConstraint.activate([
-            stateChip.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            stateChip.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            stateChip.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            stateChip.topAnchor.constraint(equalTo: topAnchor, constant: 11),
             stateChip.widthAnchor.constraint(equalToConstant: 30),
             stateChip.heightAnchor.constraint(equalToConstant: 15),
 
-            picturePaper.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            picturePaper.topAnchor.constraint(equalTo: stateChip.bottomAnchor, constant: 8),
+            stage.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            stage.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            stage.topAnchor.constraint(equalTo: stateChip.bottomAnchor, constant: 9),
+            stage.heightAnchor.constraint(equalToConstant: 74),
 
-            arrow.leadingAnchor.constraint(equalTo: picturePaper.trailingAnchor, constant: 12),
-            arrow.centerYAnchor.constraint(equalTo: picturePaper.centerYAnchor),
+            noteLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            noteLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            noteLabel.topAnchor.constraint(equalTo: stage.bottomAnchor, constant: 8),
 
-            resultPaper.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: 12),
-            resultPaper.centerYAnchor.constraint(equalTo: picturePaper.centerYAnchor),
-            resultPaper.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
-
-            resultText.leadingAnchor.constraint(equalTo: resultPaper.leadingAnchor, constant: 12),
-            resultText.centerYAnchor.constraint(equalTo: resultPaper.centerYAnchor),
-
-            noteLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            noteLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            noteLabel.topAnchor.constraint(equalTo: picturePaper.bottomAnchor, constant: 8),
-
-            hint.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            hint.topAnchor.constraint(equalTo: noteLabel.bottomAnchor, constant: 5),
-            hint.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
+            hint.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            hint.topAnchor.constraint(equalTo: noteLabel.bottomAnchor, constant: 4),
+            hint.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
         ])
         set(active: true)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    public override func layout() {
+        super.layout()
+        let size = stage.bounds.size
+        guard size.width > 1 else { return }
+        for paper in [offPaper, onPaper] {
+            var frame = paper.frame
+            frame.size = size
+            paper.frame = frame
+            // The papers start life with a zero frame, so their contents are
+            // sized here rather than once in build().
+            for sub in paper.subviews {
+                sub.frame = paper.bounds.insetBy(dx: 12, dy: 8)
+            }
+        }
+    }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { stopTimer() } else { startTimer() }
     }
 
-    /// Snaps the card to the state the switch is actually in.
-    public func set(active isOn: Bool) {
-        showsOn = isOn
-        apply(showsOn: isOn)
+    // MARK: - Content
+
+    private func build(paper: NSView, image: NSImageView, text: NSTextField, state: RecognitionDemo.State) {
+        paper.wantsLayer = true
+        paper.layer?.cornerRadius = 8
+        paper.layer?.backgroundColor = NSColor.white.cgColor
+        paper.autoresizingMask = [.width, .height]
+        paper.frame = stage.bounds
+        paper.alphaValue = 0
+
+        image.imageScaling = .scaleProportionallyDown
+        image.autoresizingMask = [.width, .height]
+        image.frame = paper.bounds.insetBy(dx: 10, dy: 8)
+
+        text.font = Brand.Font.mono(18)
+        text.textColor = NSColor.black
+        text.alignment = .center
+        text.autoresizingMask = [.width, .height]
+        text.frame = paper.bounds.insetBy(dx: 12, dy: 12)
+        text.isHidden = true
+
+        if let latex = state.latex, let rendered = BrandDemoStrip.render(latex) {
+            image.image = rendered
+        } else {
+            image.isHidden = true
+            text.isHidden = false
+            text.stringValue = state.text ?? ""
+        }
+        paper.addSubview(image)
+        paper.addSubview(text)
+        stage.addSubview(paper)
     }
 
-    private func apply(showsOn isOn: Bool) {
+    /// Snaps the card to the state the switch is actually in (no animation).
+    public func set(active isOn: Bool) {
+        showsOn = isOn
+        offPaper.alphaValue = isOn ? 0 : 1
+        onPaper.alphaValue = isOn ? 1 : 0
+        offPaper.frame = stage.bounds
+        onPaper.frame = stage.bounds
+        applyChrome(isOn: isOn)
+    }
+
+    private func applyChrome(isOn: Bool) {
         let state = isOn ? demo.on : demo.off
         stateChip.stringValue = isOn ? "켬" : "끔"
         stateChip.textColor = isOn ? Brand.accentInk : Brand.textMuted
         stateChip.layer?.backgroundColor = (isOn ? Brand.accent : Brand.strokeStrong).cgColor
         noteLabel.stringValue = state.note
-        if let latex = state.latex {
-            resultView.image = isOn ? onResult : offResult
-            resultView.isHidden = false
-            resultText.isHidden = true
-            _ = latex
-        } else {
-            resultView.isHidden = true
-            resultText.isHidden = false
-            resultText.stringValue = state.text ?? ""
+    }
+
+    /// Moves the text: the incoming result slides up into place while the old
+    /// one rises out and fades.
+    private func transition(to isOn: Bool, animated: Bool) {
+        let incoming = isOn ? onPaper : offPaper
+        let outgoing = isOn ? offPaper : onPaper
+        applyChrome(isOn: isOn)
+        slideTimer?.invalidate()
+        slideTimer = nil
+        guard animated, window != nil else {
+            outgoing.alphaValue = 0
+            incoming.alphaValue = 1
+            incoming.frame = stage.bounds
+            return
+        }
+        let bounds = stage.bounds
+        incoming.frame = bounds.offsetBy(dx: 0, dy: -14)
+        incoming.alphaValue = 0
+        slideFrom = outgoing
+        slideTo = incoming
+        slideStep = 0
+        let timer = Timer(timeInterval: 0.036, repeats: true) { [weak self] _ in self?.stepSlide() }
+        RunLoop.main.add(timer, forMode: .common)
+        slideTimer = timer
+    }
+
+    private func stepSlide() {
+        guard let incoming = slideTo, let outgoing = slideFrom else {
+            slideTimer?.invalidate()
+            slideTimer = nil
+            return
+        }
+        slideStep += 1
+        let raw = min(1, Double(slideStep) / Double(BrandDemoStrip.slideSteps))
+        // ease-in-out
+        let t = CGFloat(raw < 0.5 ? 2 * raw * raw : 1 - pow(-2 * raw + 2, 2) / 2)
+        let bounds = stage.bounds
+        incoming.alphaValue = t
+        incoming.frame = bounds.offsetBy(dx: 0, dy: -14 * (1 - t))
+        outgoing.alphaValue = 1 - t
+        outgoing.frame = bounds.offsetBy(dx: 0, dy: 14 * t)
+        if slideStep >= BrandDemoStrip.slideSteps {
+            slideTimer?.invalidate()
+            slideTimer = nil
+            incoming.frame = bounds
+            incoming.alphaValue = 1
+            outgoing.alphaValue = 0
+            outgoing.frame = bounds
+            slideFrom = nil
+            slideTo = nil
         }
     }
 
@@ -242,7 +313,7 @@ public final class BrandDemoStrip: NSView {
 
     private func startTimer() {
         guard BrandDemoStrip.ambientEnabled, timer == nil else { return }
-        let timer = Timer(timeInterval: 2.4, repeats: true) { [weak self] _ in self?.tick() }
+        let timer = Timer(timeInterval: 2.6, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -256,7 +327,7 @@ public final class BrandDemoStrip: NSView {
         if isReplaying {
             fastTicks += 1
             showsOn.toggle()
-            apply(showsOn: showsOn)
+            transition(to: showsOn, animated: true)
             if fastTicks >= 4 {
                 isReplaying = false
                 restartAmbient()
@@ -264,7 +335,7 @@ public final class BrandDemoStrip: NSView {
             return
         }
         showsOn.toggle()
-        apply(showsOn: showsOn)
+        transition(to: showsOn, animated: true)
     }
 
     private func restartAmbient() {
@@ -277,38 +348,13 @@ public final class BrandDemoStrip: NSView {
         isReplaying = true
         fastTicks = 0
         stopTimer()
-        let timer = Timer(timeInterval: 0.7, repeats: true) { [weak self] _ in self?.tick() }
+        let timer = Timer(timeInterval: 0.9, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
-    // MARK: - Pieces
-
-    private static func paper(containing view: NSView, height: CGFloat) -> NSView {
-        let container = NSView()
-        container.wantsLayer = true
-        container.layer?.cornerRadius = 6
-        container.layer?.backgroundColor = NSColor.white.cgColor
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(view)
-        NSLayoutConstraint.activate([
-            container.heightAnchor.constraint(equalToConstant: height),
-            view.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 6),
-            view.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
-            view.topAnchor.constraint(equalTo: container.topAnchor, constant: 5),
-            view.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -5),
-        ])
-        if let image = (view as? NSImageView)?.image {
-            let scale = height / max(image.size.height, 1)
-            container.widthAnchor.constraint(equalToConstant: min(image.size.width * scale + 12, 320)).isActive = true
-        } else {
-            container.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
-        }
-        return container
-    }
-
     static func render(_ latex: String) -> NSImage? {
-        let output = MiniLatexRenderer.render(latex, baseSize: 20, maxWidth: 240, scale: 2)
+        let output = MiniLatexRenderer.render(latex, baseSize: 30, maxWidth: 560, scale: 2)
         guard let image = output.image else { return nil }
         // The 2x pixels are kept as points so the sample stays crisp at this size.
         return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
