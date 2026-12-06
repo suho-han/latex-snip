@@ -102,6 +102,8 @@ public final class BrandDemoStrip: NSView {
     private let noteLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "클릭하면 다시 재생")
     private let stage = NSView()
+    private let inputPaper = NSView()
+    private let inputView = NSImageView()
     private let offPaper = NSView()
     private let onPaper = NSView()
     private let offImage = NSImageView()
@@ -153,10 +155,37 @@ public final class BrandDemoStrip: NSView {
         stage.wantsLayer = true
         stage.layer?.masksToBounds = true
 
+        // Left half: the picture the recogniser worked on.
+        inputPaper.wantsLayer = true
+        inputPaper.layer?.cornerRadius = 8
+        inputPaper.layer?.backgroundColor = NSColor.white.cgColor
+        inputPaper.translatesAutoresizingMaskIntoConstraints = false
+        inputView.imageScaling = .scaleProportionallyDown
+        inputView.translatesAutoresizingMaskIntoConstraints = false
+        inputPaper.addSubview(inputView)
+        NSLayoutConstraint.activate([
+            inputView.leadingAnchor.constraint(equalTo: inputPaper.leadingAnchor, constant: 10),
+            inputView.trailingAnchor.constraint(equalTo: inputPaper.trailingAnchor, constant: -10),
+            inputView.topAnchor.constraint(equalTo: inputPaper.topAnchor, constant: 8),
+            inputView.bottomAnchor.constraint(equalTo: inputPaper.bottomAnchor, constant: -8),
+        ])
+
+        // Left picture: a real paper crop when one exists, otherwise the input
+        // formula rendered. Built step by step; chaining this many optionals in
+        // one expression makes the type checker give up.
+        var picture: NSImage?
+        if let name = demo.on.crop { picture = RecognitionDemo.resource(named: name) }
+        if picture == nil, let name = demo.off.crop { picture = RecognitionDemo.resource(named: name) }
+        if picture == nil, let input = demo.on.input { picture = BrandDemoStrip.render(input, baseSize: 26, maxWidth: 300) }
+        if picture == nil, let input = demo.off.input { picture = BrandDemoStrip.render(input, baseSize: 26, maxWidth: 300) }
+        inputView.image = picture
+        inputPaper.isHidden = picture == nil
+
         build(paper: offPaper, image: offImage, text: offText, state: demo.off)
         build(paper: onPaper, image: onImage, text: onText, state: demo.on)
 
         addSubview(stateChip)
+        addSubview(inputPaper)
         addSubview(stage)
         addSubview(noteLabel)
         addSubview(hint)
@@ -167,14 +196,19 @@ public final class BrandDemoStrip: NSView {
             stateChip.widthAnchor.constraint(equalToConstant: 30),
             stateChip.heightAnchor.constraint(equalToConstant: 15),
 
-            stage.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            inputPaper.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            inputPaper.topAnchor.constraint(equalTo: stateChip.bottomAnchor, constant: 9),
+            inputPaper.heightAnchor.constraint(equalToConstant: 96),
+            inputPaper.widthAnchor.constraint(equalTo: stage.widthAnchor),
+
+            stage.leadingAnchor.constraint(equalTo: inputPaper.trailingAnchor, constant: 12),
             stage.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            stage.topAnchor.constraint(equalTo: stateChip.bottomAnchor, constant: 9),
-            stage.heightAnchor.constraint(equalToConstant: 74),
+            stage.topAnchor.constraint(equalTo: inputPaper.topAnchor),
+            stage.heightAnchor.constraint(equalTo: inputPaper.heightAnchor),
 
             noteLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             noteLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            noteLabel.topAnchor.constraint(equalTo: stage.bottomAnchor, constant: 8),
+            noteLabel.topAnchor.constraint(equalTo: inputPaper.bottomAnchor, constant: 8),
 
             hint.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             hint.topAnchor.constraint(equalTo: noteLabel.bottomAnchor, constant: 4),
@@ -353,8 +387,8 @@ public final class BrandDemoStrip: NSView {
         self.timer = timer
     }
 
-    static func render(_ latex: String) -> NSImage? {
-        let output = MiniLatexRenderer.render(latex, baseSize: 30, maxWidth: 560, scale: 2)
+    static func render(_ latex: String, baseSize: CGFloat = 24, maxWidth: CGFloat = 280) -> NSImage? {
+        let output = MiniLatexRenderer.render(latex, baseSize: baseSize, maxWidth: maxWidth, scale: 2)
         guard let image = output.image else { return nil }
         // The 2x pixels are kept as points so the sample stays crisp at this size.
         return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
