@@ -115,7 +115,7 @@ public final class BrandDemoStrip: NSView {
     private let noteLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "클릭하면 다시 재생")
     private let inputPaper = NSView()
-    private let inputView = NSImageView()
+    private let inputView = CenteredImageView()
     private let inputTag = NSTextField(labelWithString: "입력")
     private let outputPaper = NSView()
     private let outputTag = NSTextField(labelWithString: "출력")
@@ -181,7 +181,6 @@ public final class BrandDemoStrip: NSView {
         outputMark.alignment = .right
         outputMark.translatesAutoresizingMaskIntoConstraints = false
 
-        inputView.imageScaling = .scaleProportionallyDown
         inputView.translatesAutoresizingMaskIntoConstraints = false
         inputPaper.addSubview(inputView)
         inputPaper.addSubview(inputTag)
@@ -274,12 +273,16 @@ public final class BrandDemoStrip: NSView {
         for paper in [inputPaper, outputPaper] where !paper.isHidden {
             let bounds = paper.bounds
             guard bounds.width > 1 else { continue }
-            inputView.frame = NSRect(x: 10, y: 8, width: bounds.width - 20, height: bounds.height - 26)
+            // Contents fill the paper and each one centres itself inside that
+            // box, so a formula sits in the middle both ways; the tags are a
+            // small overlay in the corner.
+            let inset: CGFloat = 9
+            inputView.frame = bounds.insetBy(dx: inset, dy: inset)
+            morph?.frame = bounds.insetBy(dx: inset, dy: inset)
+            staticText.frame = NSRect(x: 0, y: (bounds.height - 18) / 2, width: bounds.width, height: 18)
             inputTag.frame = NSRect(x: bounds.width - 60, y: bounds.height - 17, width: 52, height: 12)
             outputTag.frame = NSRect(x: bounds.width - 60, y: bounds.height - 17, width: 34, height: 12)
             outputMark.frame = NSRect(x: bounds.width - 24, y: bounds.height - 18, width: 16, height: 14)
-            morph?.frame = NSRect(x: 8, y: 6, width: bounds.width - 16, height: bounds.height - 28)
-            staticText.frame = bounds
         }
     }
 
@@ -385,5 +388,93 @@ public final class BrandDemoStrip: NSView {
         guard let image = output.image else { return nil }
         // The 2x pixels are kept as points so the sample stays crisp at this size.
         return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    }
+}
+
+
+/// Draws a picture so that the **ink** — not the white box around it — sits in
+/// the middle of the bounds. The ink centroid (not the bounding box) is used so
+/// a speck from the line above cannot pull the picture off centre.
+final class CenteredImageView: NSView {
+    var image: NSImage? {
+        didSet {
+            ink = image.flatMap(CenteredImageView.inkOf)
+            needsDisplay = true
+        }
+    }
+
+    private struct Ink {
+        var centroid: CGPoint
+        var extent: CGSize
+        var imageSize: CGSize
+    }
+
+    private var ink: Ink?
+
+    private static var inkCache: [String: Ink] = [:]
+
+    private static func inkOf(_ image: NSImage) -> Ink? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let key = "\(ObjectIdentifier(image).hashValue)-\(cgImage.width)x\(cgImage.height)"
+        if let cached = inkCache[key] { return cached }
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        let width = rep.pixelsWide
+        let height = rep.pixelsHigh
+        guard width > 2, height > 2 else { return nil }
+        var sumX = 0.0, sumY = 0.0, count = 0.0
+        var minX = width, maxX = -1, minY = height, maxY = -1
+        for y in 0..<height {
+            for x in 0..<width {
+                guard let color = rep.colorAt(x: x, y: y) else { continue }
+                guard color.alphaComponent > 0.2 else { continue }
+                let brightness = (color.redComponent + color.greenComponent + color.blueComponent) / 3
+                guard brightness < 0.6 else { continue }
+                sumX += Double(x); sumY += Double(y); count += 1
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard count > 0, maxX >= minX, maxY >= minY else { return nil }
+        let ink = Ink(centroid: CGPoint(x: sumX / count, y: sumY / count),
+                      extent: CGSize(width: maxX - minX + 1, height: maxY - minY + 1),
+                      imageSize: CGSize(width: width, height: height))
+        inkCache[key] = ink
+        return ink
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 1, bounds.height > 1,
+              let image, let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        let source = CGSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
+        let factor: CGFloat
+        let drawRect: CGRect
+        if let ink {
+            let padding: CGFloat = 10
+            factor = min((bounds.width - padding * 2) / max(ink.extent.width, 1),
+                         (bounds.height - padding * 2) / max(ink.extent.height, 1))
+            let drawSize = CGSize(width: source.width * factor, height: source.height * factor)
+            // Put the ink centroid on the centre of the box.
+            let x = bounds.midX - ink.centroid.x * factor
+            let y = bounds.midY + ink.centroid.y * factor - drawSize.height
+            drawRect = CGRect(origin: CGPoint(x: x, y: y), size: drawSize)
+        } else {
+            factor = min(bounds.width / max(source.width, 1), bounds.height / max(source.height, 1))
+            let drawSize = CGSize(width: source.width * factor, height: source.height * factor)
+            drawRect = CGRect(x: (bounds.width - drawSize.width) / 2,
+                              y: (bounds.height - drawSize.height) / 2,
+                              width: drawSize.width, height: drawSize.height)
+        }
+        let scale = window?.backingScaleFactor ?? 2
+        guard let context = CGContext(data: nil,
+                                      width: Int(bounds.width * scale),
+                                      height: Int(bounds.height * scale),
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        context.scaleBy(x: scale, y: scale)
+        context.interpolationQuality = .high
+        context.draw(cgImage, in: drawRect)
+        guard let output = context.makeImage() else { return }
+        NSImage(cgImage: output, size: bounds.size).draw(in: bounds)
     }
 }
