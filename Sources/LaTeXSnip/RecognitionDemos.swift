@@ -30,11 +30,22 @@ public struct RecognitionDemo {
     public let key: String
     public let off: State
     public let on: State
+    /// A behavior that changes timing, not the formula: one static line and no
+    /// animation ("첫 캡처 2.4 s → 1.3 s").
+    public let staticText: String?
 
     public init(key: String, off: State, on: State) {
         self.key = key
         self.off = off
         self.on = on
+        self.staticText = nil
+    }
+
+    public init(key: String, staticText: String, note: String) {
+        self.key = key
+        self.off = State(text: staticText, note: note)
+        self.on = State(text: staticText, note: note)
+        self.staticText = staticText
     }
 
     public static func demo(for key: String) -> RecognitionDemo? {
@@ -76,8 +87,8 @@ public struct RecognitionDemo {
             on: State(input: #"\hat{\mathbf{y}}"#, latex: #"\hat{\mathbf{y}}"#, note: "악센트 수를 대조해 제거")),
         RecognitionDemo(
             key: "warmup",
-            off: State(text: "첫 캡처 2.4 s", note: "모델을 그때 처음 올림"),
-            on: State(text: "첫 캡처 1.3 s", note: "시작할 때 미리 올려 둠")),
+            staticText: "첫 캡처 2.4 s → 1.3 s",
+            note: "시작할 때 모델을 미리 올려 두면 첫 캡처가 빨라짐"),
     ]
 
     static func resource(named name: String) -> NSImage? {
@@ -101,6 +112,7 @@ public final class BrandDemoStrip: NSView {
     private let stateChip = NSTextField(labelWithString: "끔")
     private let noteLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "클릭하면 다시 재생")
+    private let verdict = NSTextField(labelWithString: "\u{2715}")
     private let stage = NSView()
     private let inputPaper = NSView()
     private let inputView = NSImageView()
@@ -123,6 +135,8 @@ public final class BrandDemoStrip: NSView {
     /// Core Animation one, so the motion is part of the view state itself and
     /// a screenshot taken mid-transition shows what a person would see.
     private static let slideSteps = 10
+    private var splitConstraints: [NSLayoutConstraint] = []
+    private var fullWidthConstraint: NSLayoutConstraint?
 
     public init(demo: RecognitionDemo) {
         self.demo = demo
@@ -150,6 +164,12 @@ public final class BrandDemoStrip: NSView {
         hint.font = Brand.Font.caption(10)
         hint.textColor = Brand.textFaint
         hint.translatesAutoresizingMaskIntoConstraints = false
+
+        // Off reads as a red cross, on as a green check — at the top right.
+        verdict.font = .systemFont(ofSize: 15, weight: .bold)
+        verdict.textColor = Brand.danger
+        verdict.alignment = .right
+        verdict.translatesAutoresizingMaskIntoConstraints = false
 
         stage.translatesAutoresizingMaskIntoConstraints = false
         stage.wantsLayer = true
@@ -185,10 +205,32 @@ public final class BrandDemoStrip: NSView {
         build(paper: onPaper, image: onImage, text: onText, state: demo.on)
 
         addSubview(stateChip)
+        addSubview(verdict)
         addSubview(inputPaper)
         addSubview(stage)
         addSubview(noteLabel)
         addSubview(hint)
+
+        if demo.staticText != nil {
+            // Timing-only card: no state chip, no split, no animation.
+            for constraint in splitConstraints { constraint.isActive = false }
+            fullWidthConstraint?.priority = .required
+            inputPaper.isHidden = true
+            stateChip.isHidden = true
+            verdict.isHidden = true
+            stage.topAnchor.constraint(equalTo: topAnchor, constant: 11).isActive = true
+            noteLabel.font = Brand.Font.caption(11)
+            hint.isHidden = true
+        }
+
+        // The split is the default; a timing-only card hides the left half and
+        // lets the stage take the full width.
+        let halfWidth = inputPaper.widthAnchor.constraint(equalTo: stage.widthAnchor)
+        let stageAfterInput = stage.leadingAnchor.constraint(equalTo: inputPaper.trailingAnchor, constant: 12)
+        let stageFullWidth = stage.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14)
+        stageFullWidth.priority = .defaultLow
+        splitConstraints = [halfWidth, stageAfterInput]
+        fullWidthConstraint = stageFullWidth
 
         NSLayoutConstraint.activate([
             stateChip.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
@@ -196,12 +238,17 @@ public final class BrandDemoStrip: NSView {
             stateChip.widthAnchor.constraint(equalToConstant: 30),
             stateChip.heightAnchor.constraint(equalToConstant: 15),
 
+            verdict.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            verdict.centerYAnchor.constraint(equalTo: stateChip.centerYAnchor),
+            verdict.widthAnchor.constraint(equalToConstant: 22),
+
             inputPaper.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             inputPaper.topAnchor.constraint(equalTo: stateChip.bottomAnchor, constant: 9),
             inputPaper.heightAnchor.constraint(equalToConstant: 96),
-            inputPaper.widthAnchor.constraint(equalTo: stage.widthAnchor),
+            halfWidth,
+            stageAfterInput,
+            stageFullWidth,
 
-            stage.leadingAnchor.constraint(equalTo: inputPaper.trailingAnchor, constant: 12),
             stage.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             stage.topAnchor.constraint(equalTo: inputPaper.topAnchor),
             stage.heightAnchor.constraint(equalTo: inputPaper.heightAnchor),
@@ -288,6 +335,8 @@ public final class BrandDemoStrip: NSView {
         stateChip.stringValue = isOn ? "켬" : "끔"
         stateChip.textColor = isOn ? Brand.accentInk : Brand.textMuted
         stateChip.layer?.backgroundColor = (isOn ? Brand.accent : Brand.strokeStrong).cgColor
+        verdict.stringValue = isOn ? "\u{2713}" : "\u{2715}"
+        verdict.textColor = isOn ? Brand.accent : Brand.danger
         noteLabel.stringValue = state.note
     }
 
@@ -346,7 +395,7 @@ public final class BrandDemoStrip: NSView {
     // MARK: - Animation
 
     private func startTimer() {
-        guard BrandDemoStrip.ambientEnabled, timer == nil else { return }
+        guard demo.staticText == nil, BrandDemoStrip.ambientEnabled, timer == nil else { return }
         let timer = Timer(timeInterval: 2.6, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -378,7 +427,7 @@ public final class BrandDemoStrip: NSView {
     }
 
     public override func mouseDown(with event: NSEvent) {
-        guard !isReplaying else { return }
+        guard demo.staticText == nil, !isReplaying else { return }
         isReplaying = true
         fastTicks = 0
         stopTimer()
