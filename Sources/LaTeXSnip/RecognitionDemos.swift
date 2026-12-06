@@ -92,10 +92,31 @@ public struct RecognitionDemo {
     ]
 
     static func resource(named name: String) -> NSImage? {
-        guard let url = Bundle.main.resourceURL?
-            .appendingPathComponent("Demos")
-            .appendingPathComponent(name + ".png") else { return nil }
-        return NSImage(contentsOf: url)
+        // 찾는 순서: 앱 번들 → (swift build 실행 파일은 번들 Resources가 없어서)
+        // 실행 파일 옆 Resources/ → 소스 트리의 Resources/. 개발 중 CLI·스냅샷·테스트
+        // 실행에서도 실제 크롭이 보이도록 뒤의 두 단계가 있다.
+        var candidates: [URL] = []
+        if let resourceURL = Bundle.main.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent("Demos").appendingPathComponent(name + ".png"))
+        }
+        if let executableURL = Bundle.main.executableURL?.deletingLastPathComponent() {
+            candidates.append(executableURL.appendingPathComponent("Resources/Demos").appendingPathComponent(name + ".png"))
+        }
+        // 소스 트리: RecognitionDemos.swift에서 저장소 루트를 거슬러 올라간다.
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()           // …/Sources/LaTeXSnip
+            .deletingLastPathComponent()           // …/Sources
+            .deletingLastPathComponent()           // 저장소 루트
+            .appendingPathComponent("Resources/Demos")
+            .appendingPathComponent(name + ".png")
+        candidates.append(sourceURL)
+        for url in candidates where FileManager.default.fileExists(atPath: url.path) {
+            if let image = NSImage(contentsOf: url) { return image }
+        }
+        for url in candidates {
+            Log.shared.write("demo resource miss: \(url.path) exists=\(FileManager.default.fileExists(atPath: url.path))")
+        }
+        return nil
     }
 }
 
@@ -443,27 +464,54 @@ final class CenteredImageView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // 종이(흰 바탕)는 이 뷰가 칠한다: 크롭된 수식 이미지가 박스보다 작아도
+        // 남는 영역이 투명으로 비치지 않게 한다.
+        NSColor.white.setFill()
+        bounds.fill()
         guard bounds.width > 1, bounds.height > 1,
               let image, let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
         let source = CGSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
-        let factor: CGFloat
-        let drawRect: CGRect
+        var drawRect: CGRect
+        var payload = cgImage
         if let ink {
-            let padding: CGFloat = 10
-            factor = min((bounds.width - padding * 2) / max(ink.extent.width, 1),
-                         (bounds.height - padding * 2) / max(ink.extent.height, 1))
-            let drawSize = CGSize(width: source.width * factor, height: source.height * factor)
-            // Put the ink centroid on the centre of the box.
-            let x = bounds.midX - ink.centroid.x * factor
-            let y = bounds.midY + ink.centroid.y * factor - drawSize.height
-            drawRect = CGRect(origin: CGPoint(x: x, y: y), size: drawSize)
+            // 잉크 부분만 골라 박스에 맞춘다. 그림 전체를 잉크 크기에 맞춰
+            // 확대하면 흰 여백이 박스를 덮고 잉크가 화면 밖으로 밀려났고,
+            // 그림 전체를 박스에 맞추면 잉크가 너무 작아 보였다. 잉크만
+            // 크롭하면 두 문제가 함께 사라진다.
+            // inkOf는 아래가 원점(bottom-up), cgImage.cropping(to:)은 위가
+            // 원점(top-left)이므로 y를 뒤집어 준다.
+            let padding: CGFloat = 6
+            let bottomLeft = CGRect(x: ink.centroid.x - ink.extent.width / 2,
+                                    y: ink.centroid.y - ink.extent.height / 2,
+                                    width: ink.extent.width,
+                                    height: ink.extent.height)
+                .insetBy(dx: -padding, dy: -padding)
+                .intersection(CGRect(origin: .zero, size: source))
+            let crop = CGRect(x: bottomLeft.minX,
+                              y: source.height - bottomLeft.maxY,
+                              width: bottomLeft.width,
+                              height: bottomLeft.height)
+            guard crop.width > 1, crop.height > 1 else { return }
+            let factor = min((bounds.width - 12) / crop.width,
+                             (bounds.height - 12) / crop.height)
+            let drawSize = CGSize(width: crop.width * factor, height: crop.height * factor)
+            drawRect = CGRect(x: (bounds.width - drawSize.width) / 2,
+                              y: (bounds.height - drawSize.height) / 2,
+                              width: drawSize.width,
+                              height: drawSize.height)
+            guard let cropped = cgImage.cropping(to: crop) else { return }
+            payload = cropped
         } else {
-            factor = min(bounds.width / max(source.width, 1), bounds.height / max(source.height, 1))
+            let factor = min(bounds.width / max(source.width, 1), bounds.height / max(source.height, 1))
             let drawSize = CGSize(width: source.width * factor, height: source.height * factor)
             drawRect = CGRect(x: (bounds.width - drawSize.width) / 2,
                               y: (bounds.height - drawSize.height) / 2,
                               width: drawSize.width, height: drawSize.height)
         }
+        drawBitmap(payload, in: drawRect)
+    }
+
+    private func drawBitmap(_ cgImage: CGImage, in drawRect: CGRect) {
         let scale = window?.backingScaleFactor ?? 2
         guard let context = CGContext(data: nil,
                                       width: Int(bounds.width * scale),
