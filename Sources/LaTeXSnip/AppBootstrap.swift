@@ -19,18 +19,19 @@ public enum AppMaintenance {
             NSApp.terminate(nil)
             return
         }
+        // The new instance refuses to start while this one is alive ("another
+        // instance already running"), so open it only after we are gone: a
+        // detached shell waits a moment, then launches the bundle.
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-n", bundlePath]
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "sleep 0.8; /usr/bin/open -n \"\(bundlePath)\""]
         do {
             try process.run()
-            Log.shared.write("relaunch: opened \(bundlePath)")
+            Log.shared.write("relaunch: scheduled open \(bundlePath)")
         } catch {
             Log.shared.write("relaunch: failed \(error.localizedDescription)")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            NSApp.terminate(nil)
-        }
+        NSApp.terminate(nil)
     }
 }
 
