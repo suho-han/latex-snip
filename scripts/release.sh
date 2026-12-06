@@ -88,8 +88,13 @@ else
 fi
 
 step "릴리스 노트"
-run /usr/bin/git log --oneline "$(git describe --tags --abbrev=0 2>/dev/null || git rev-list --max-parents=0 HEAD)"..HEAD > "$NOTES"
-if [ "$DRY_RUN" = "0" ]; then echo "  $NOTES ($(wc -l < "$NOTES" | tr -d ' ') 줄)"; fi
+SINCE="$(git describe --tags --abbrev=0 2>/dev/null || git rev-list --max-parents=0 HEAD)"
+if [ "$DRY_RUN" = "1" ]; then
+  echo "  (dry-run) git log --oneline $SINCE..HEAD > $NOTES"
+else
+  /usr/bin/git log --oneline "$SINCE..HEAD" > "$NOTES"
+  echo "  $NOTES ($(wc -l < "$NOTES" | tr -d ' ') 줄)"
+fi
 
 step "태그·푸시"
 run /usr/bin/git tag -a "$TAG" -m "LaTeXSnip $VERSION"
