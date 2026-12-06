@@ -5,7 +5,7 @@ import AppKit
 /// comes from a measured run (README: 굵은 글씨 복구 / 악센트 / 중첩 분수 /
 /// 첨자 재읽기 / 2배 확대 / 교차 확인 / 워밍업 절).
 public struct RecognitionDemo {
-    public struct Cell {
+    public struct State {
         /// Bundled real paper crop (Contents/Resources/Demos/<name>.png).
         public let crop: String?
         /// The formula as it appears in the picture, rendered (used when no
@@ -28,10 +28,10 @@ public struct RecognitionDemo {
     }
 
     public let key: String
-    public let off: Cell
-    public let on: Cell
+    public let off: State
+    public let on: State
 
-    public init(key: String, off: Cell, on: Cell) {
+    public init(key: String, off: State, on: State) {
         self.key = key
         self.off = off
         self.on = on
@@ -44,40 +44,40 @@ public struct RecognitionDemo {
     public static let all: [RecognitionDemo] = [
         RecognitionDemo(
             key: "verify",
-            off: Cell(crop: "verify", latex: #"f(\mathbf{x}_{i}, \mathbf{x}_{j}) = e^{\theta(\mathbf{x}_{i})^{T} \phi(\mathbf{x}_{j})}"#,
-                      note: "한 번만 읽어 다른 해석이 있었는지 모름"),
-            on: Cell(crop: "verify", latex: #"\epsilon^{\theta(\mathbf{x}_{i})^{T}} \phi(\mathbf{x}_{j})"#,
-                     note: "반전해서 다시 읽은 결과 — 불일치 경고")),
+            off: State(crop: "verify", latex: #"f(\mathbf{x}_{i}, \mathbf{x}_{j}) = e^{\theta(\mathbf{x}_{i})^{T} \phi(\mathbf{x}_{j})}"#,
+                       note: "한 번만 읽어 다른 해석이 있었는지 모름"),
+            on: State(crop: "verify", latex: #"\epsilon^{\theta(\mathbf{x}_{i})^{T}} \phi(\mathbf{x}_{j})"#,
+                      note: "반전해서 다시 읽은 결과 — 불일치 경고")),
         RecognitionDemo(
             key: "scale",
-            off: Cell(crop: "scale", latex: #"\sum_{\mathbf{j}, \mathbf{j}}"#,
-                      note: "작은 ∀j 를 잃음 (3회 중 3회)"),
-            on: Cell(crop: "scale", latex: #"\sum_{\forall j}"#,
-                     note: "∀j 복원 (3회 중 3회)")),
+            off: State(crop: "scale", latex: #"\sum_{\mathbf{j}, \mathbf{j}}"#,
+                       note: "작은 ∀j 를 잃음 (3회 중 3회)"),
+            on: State(crop: "scale", latex: #"\sum_{\forall j}"#,
+                      note: "∀j 복원 (3회 중 3회)")),
         RecognitionDemo(
             key: "nest",
-            off: Cell(input: #"T_{ij}^{k^{l}}"#, latex: #"T_{i j}^{k l}"#, note: "중첩 깊이를 잃음"),
-            on: Cell(input: #"T_{ij}^{k^{l}}"#, latex: #"T_{ij}^{k^{l}}"#, note: "첨자 블록을 다시 읽어 복구")),
+            off: State(input: #"T_{ij}^{k^{l}}"#, latex: #"T_{i j}^{k l}"#, note: "중첩 깊이를 잃음"),
+            on: State(input: #"T_{ij}^{k^{l}}"#, latex: #"T_{ij}^{k^{l}}"#, note: "첨자 블록을 다시 읽어 복구")),
         RecognitionDemo(
             key: "frac",
-            off: Cell(input: #"\frac{\frac{a}{b}}{\frac{c}{d}}"#, latex: #"\frac{a}{\frac{b}{c}} = \frac{d}{c}"#,
-                      note: "막대를 잘못 묶어 없는 등식을 만듦"),
-            on: Cell(input: #"\frac{\frac{a}{b}}{\frac{c}{d}}"#, latex: #"\frac{\frac{a}{b}}{\frac{c}{d}}"#,
-                     note: "그림에서 다시 조립")),
+            off: State(input: #"\frac{\frac{a}{b}}{\frac{c}{d}}"#, latex: #"\frac{a}{\frac{b}{c}} = \frac{d}{c}"#,
+                       note: "막대를 잘못 묶어 없는 등식을 만듦"),
+            on: State(input: #"\frac{\frac{a}{b}}{\frac{c}{d}}"#, latex: #"\frac{\frac{a}{b}}{\frac{c}{d}}"#,
+                      note: "그림에서 다시 조립")),
         RecognitionDemo(
             key: "bold",
-            off: Cell(input: #"\mathbf{A}\mathbf{x} = \lambda\mathbf{x}"#, latex: #"\mathbf{A}\mathbf{x} = \lambda x"#,
-                      note: "굵기를 일부 잃음 (0/10 → 10/10)"),
-            on: Cell(input: #"\mathbf{A}\mathbf{x} = \lambda\mathbf{x}"#, latex: #"\mathbf{A}\mathbf{x} = \lambda\mathbf{x}"#,
-                     note: "획 두께로 판정해 복구")),
+            off: State(input: #"\mathbf{A}\mathbf{x} = \lambda\mathbf{x}"#, latex: #"\mathbf{A}\mathbf{x} = \lambda x"#,
+                       note: "굵기를 일부 잃음 (0/10 → 10/10)"),
+            on: State(input: #"\mathbf{A}\mathbf{x} = \lambda\mathbf{x}"#, latex: #"\mathbf{A}\mathbf{x} = \lambda\mathbf{x}"#,
+                      note: "획 두께로 판정해 복구")),
         RecognitionDemo(
             key: "accent",
-            off: Cell(input: #"\hat{\mathbf{y}}"#, latex: #"\hat{\mathbf{\dot{y}}}"#, note: "그림에 없는 점을 붙임"),
-            on: Cell(input: #"\hat{\mathbf{y}}"#, latex: #"\hat{\mathbf{y}}"#, note: "악센트 수를 대조해 제거")),
+            off: State(input: #"\hat{\mathbf{y}}"#, latex: #"\hat{\mathbf{\dot{y}}}"#, note: "그림에 없는 점을 붙임"),
+            on: State(input: #"\hat{\mathbf{y}}"#, latex: #"\hat{\mathbf{y}}"#, note: "악센트 수를 대조해 제거")),
         RecognitionDemo(
             key: "warmup",
-            off: Cell(text: "첫 캡처 2.4 s", note: "모델을 그때 처음 올림"),
-            on: Cell(text: "첫 캡처 1.3 s", note: "시작할 때 미리 올려 둠")),
+            off: State(text: "첫 캡처 2.4 s", note: "모델을 그때 처음 올림"),
+            on: State(text: "첫 캡처 1.3 s", note: "시작할 때 미리 올려 둠")),
     ]
 
     static func resource(named name: String) -> NSImage? {
@@ -88,50 +88,121 @@ public struct RecognitionDemo {
     }
 }
 
-/// Two side-by-side example cells. The cell matching the switch state carries
-/// a "지금" badge; unless the animation is off, a mint spotlight walks between
-/// the two cells so the difference is visible without touching anything.
-/// Clicking the strip replays the walk immediately.
+/// A single card per switch: the picture on the left, an arrow, and the result
+/// the recogniser produced on the right. OFF and ON are not two panels — the
+/// one card swaps its result and label between the two states, so what changes
+/// stays in place. The walk runs by itself and replays on click.
 public final class BrandDemoStrip: NSView {
 
-    /// Demo harness snapshots must not catch the strip mid-animation.
+    /// Demo harness snapshots must not catch the card mid-swap.
     public static var ambientEnabled = true
 
-    private let offCell: BrandDemoCell
-    private let onCell: BrandDemoCell
-    private let hint: NSTextField
+    private let demo: RecognitionDemo
+    private let stateChip = NSTextField(labelWithString: "끔")
+    private let noteLabel = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "클릭하면 다시 재생")
+    private let pictureView = NSImageView()
+    private let resultView = NSImageView()
+    private let resultText = NSTextField(labelWithString: "")
+    private var offResult: NSImage?
+    private var onResult: NSImage?
     private var timer: Timer?
-    private var spotlight = 0
-    private var isOn = true
+    private var showsOn = true
     private var isReplaying = false
     private var fastTicks = 0
 
     public init(demo: RecognitionDemo) {
-        offCell = BrandDemoCell(title: "끔", cell: demo.off)
-        onCell = BrandDemoCell(title: "켬", cell: demo.on)
-        hint = NSTextField(labelWithString: "클릭하면 다시 재생")
+        self.demo = demo
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = Brand.Metric.cardRadius
+        layer?.backgroundColor = Brand.surface.cgColor
+        layer?.borderWidth = 1
+        layer?.borderColor = Brand.accentAlpha(0.35).cgColor
+
+        stateChip.font = Brand.Font.caption(10)
+        stateChip.textColor = Brand.accentInk
+        stateChip.wantsLayer = true
+        stateChip.layer?.cornerRadius = 7
+        stateChip.layer?.backgroundColor = Brand.accent.cgColor
+        stateChip.alignment = .center
+        stateChip.translatesAutoresizingMaskIntoConstraints = false
+
+        noteLabel.font = Brand.Font.caption(10)
+        noteLabel.textColor = Brand.textFaint
+        noteLabel.lineBreakMode = .byTruncatingTail
+        noteLabel.translatesAutoresizingMaskIntoConstraints = false
 
         hint.font = Brand.Font.caption(10)
         hint.textColor = Brand.textFaint
         hint.translatesAutoresizingMaskIntoConstraints = false
 
-        let stack = NSStackView(views: [offCell, onCell])
-        stack.orientation = .horizontal
-        stack.alignment = .top
-        stack.distribution = .fillEqually
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        let arrow = NSTextField(labelWithString: "\u{2192}")
+        arrow.font = .systemFont(ofSize: 15, weight: .semibold)
+        arrow.textColor = Brand.textFaint
+        arrow.translatesAutoresizingMaskIntoConstraints = false
+
+        // Left: the picture (real paper crop, or the input formula rendered).
+        // Left picture: a real paper crop when one exists, otherwise the input
+        // formula rendered. Built step by step; chaining this many optionals in
+        // one expression makes the type checker give up.
+        var picture: NSImage?
+        if let name = demo.on.crop { picture = RecognitionDemo.resource(named: name) }
+        if picture == nil, let name = demo.off.crop { picture = RecognitionDemo.resource(named: name) }
+        if picture == nil, let input = demo.on.input { picture = BrandDemoStrip.render(input) }
+        if picture == nil, let input = demo.off.input { picture = BrandDemoStrip.render(input) }
+        pictureView.image = picture
+        pictureView.imageScaling = .scaleProportionallyDown
+        pictureView.translatesAutoresizingMaskIntoConstraints = false
+
+        // Right: the result of whichever state is showing.
+        offResult = demo.off.latex.flatMap { BrandDemoStrip.render($0) }
+        onResult = demo.on.latex.flatMap { BrandDemoStrip.render($0) }
+        resultView.imageScaling = .scaleProportionallyDown
+        resultView.translatesAutoresizingMaskIntoConstraints = false
+
+        resultText.font = Brand.Font.mono(13)
+        resultText.textColor = Brand.text
+        resultText.isHidden = true
+        resultText.translatesAutoresizingMaskIntoConstraints = false
+
+        let picturePaper = BrandDemoStrip.paper(containing: pictureView, height: 46)
+        let resultPaper = BrandDemoStrip.paper(containing: resultView, height: 42)
+        addSubview(stateChip)
+        addSubview(noteLabel)
+        addSubview(picturePaper)
+        addSubview(arrow)
+        addSubview(resultPaper)
+        addSubview(resultText)
         addSubview(hint)
+
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            hint.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            hint.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 4),
-            hint.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stateChip.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            stateChip.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            stateChip.widthAnchor.constraint(equalToConstant: 30),
+            stateChip.heightAnchor.constraint(equalToConstant: 15),
+
+            picturePaper.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            picturePaper.topAnchor.constraint(equalTo: stateChip.bottomAnchor, constant: 8),
+
+            arrow.leadingAnchor.constraint(equalTo: picturePaper.trailingAnchor, constant: 12),
+            arrow.centerYAnchor.constraint(equalTo: picturePaper.centerYAnchor),
+
+            resultPaper.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: 12),
+            resultPaper.centerYAnchor.constraint(equalTo: picturePaper.centerYAnchor),
+            resultPaper.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+
+            resultText.leadingAnchor.constraint(equalTo: resultPaper.leadingAnchor, constant: 12),
+            resultText.centerYAnchor.constraint(equalTo: resultPaper.centerYAnchor),
+
+            noteLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            noteLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            noteLabel.topAnchor.constraint(equalTo: picturePaper.bottomAnchor, constant: 8),
+
+            hint.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            hint.topAnchor.constraint(equalTo: noteLabel.bottomAnchor, constant: 5),
+            hint.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
         ])
         set(active: true)
     }
@@ -140,37 +211,38 @@ public final class BrandDemoStrip: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
-            stopTimer()
-        } else {
-            startTimer()
-        }
+        if window == nil { stopTimer() } else { startTimer() }
     }
 
+    /// Snaps the card to the state the switch is actually in.
     public func set(active isOn: Bool) {
-        self.isOn = isOn
-        offCell.setCurrent(!isOn)
-        onCell.setCurrent(isOn)
-        pinToCurrentState()
+        showsOn = isOn
+        apply(showsOn: isOn)
     }
 
-    private func pinToCurrentState() {
-        spotlight = isOn ? 1 : 0
-        applySpotlight()
-    }
-
-    private func applySpotlight() {
-        offCell.setSpotlight(spotlight == 0)
-        onCell.setSpotlight(spotlight == 1)
+    private func apply(showsOn isOn: Bool) {
+        let state = isOn ? demo.on : demo.off
+        stateChip.stringValue = isOn ? "켬" : "끔"
+        stateChip.textColor = isOn ? Brand.accentInk : Brand.textMuted
+        stateChip.layer?.backgroundColor = (isOn ? Brand.accent : Brand.strokeStrong).cgColor
+        noteLabel.stringValue = state.note
+        if let latex = state.latex {
+            resultView.image = isOn ? onResult : offResult
+            resultView.isHidden = false
+            resultText.isHidden = true
+            _ = latex
+        } else {
+            resultView.isHidden = true
+            resultText.isHidden = false
+            resultText.stringValue = state.text ?? ""
+        }
     }
 
     // MARK: - Animation
 
     private func startTimer() {
         guard BrandDemoStrip.ambientEnabled, timer == nil else { return }
-        let timer = Timer(timeInterval: 2.2, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
+        let timer = Timer(timeInterval: 2.4, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -183,151 +255,60 @@ public final class BrandDemoStrip: NSView {
     private func tick() {
         if isReplaying {
             fastTicks += 1
-            spotlight = fastTicks % 2
-            applySpotlight()
+            showsOn.toggle()
+            apply(showsOn: showsOn)
             if fastTicks >= 4 {
                 isReplaying = false
-                pinToCurrentState()
+                restartAmbient()
             }
             return
         }
-        spotlight = spotlight == 0 ? 1 : 0
-        applySpotlight()
+        showsOn.toggle()
+        apply(showsOn: showsOn)
+    }
+
+    private func restartAmbient() {
+        stopTimer()
+        startTimer()
     }
 
     public override func mouseDown(with event: NSEvent) {
-        if isReplaying { return }
-        // Replay immediately: flip a few times at the timer's pace, then settle
-        // back on the state the switch is actually in.
+        guard !isReplaying else { return }
         isReplaying = true
         fastTicks = 0
         stopTimer()
-        let timer = Timer(timeInterval: 0.55, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
+        let timer = Timer(timeInterval: 0.7, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
-}
 
-final class BrandDemoCell: NSView {
+    // MARK: - Pieces
 
-    private let titleLabel: NSTextField
-    private let badge: NSTextField
-    private let noteLabel: NSTextField
-
-    init(title: String, cell: RecognitionDemo.Cell) {
-        titleLabel = NSTextField(labelWithString: title)
-        badge = NSTextField(labelWithString: "지금")
-        noteLabel = NSTextField(labelWithString: cell.note)
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = Brand.Metric.cardRadius
-        layer?.backgroundColor = Brand.surface.cgColor
-        layer?.borderWidth = 1
-        layer?.borderColor = Brand.stroke.cgColor
-
-        titleLabel.font = Brand.Font.caption(11)
-        titleLabel.textColor = Brand.textMuted
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        badge.font = Brand.Font.caption(9)
-        badge.textColor = Brand.accentInk
-        badge.wantsLayer = true
-        badge.layer?.cornerRadius = 7
-        badge.layer?.backgroundColor = Brand.accent.cgColor
-        badge.alignment = .center
-        badge.isHidden = true
-        badge.translatesAutoresizingMaskIntoConstraints = false
-
-        noteLabel.font = Brand.Font.caption(10)
-        noteLabel.textColor = Brand.textFaint
-        noteLabel.lineBreakMode = .byTruncatingTail
-        noteLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        addSubview(titleLabel)
-        addSubview(badge)
-        addSubview(noteLabel)
-
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 8
-        row.translatesAutoresizingMaskIntoConstraints = false
-        if let name = cell.crop, let crop = RecognitionDemo.resource(named: name) {
-            row.addArrangedSubview(BrandDemoCell.paper(crop, height: 44))
-        } else if let input = cell.input, let picture = BrandDemoCell.render(input) {
-            row.addArrangedSubview(BrandDemoCell.paper(picture, height: 40))
-        }
-        if let latex = cell.latex, let rendered = BrandDemoCell.render(latex) {
-            row.addArrangedSubview(BrandDemoCell.paper(rendered, height: 40))
-        } else if let text = cell.text {
-            let label = NSTextField(labelWithString: text)
-            label.font = Brand.Font.mono(13)
-            label.textColor = Brand.text
-            row.addArrangedSubview(label)
-        }
-        row.setHuggingPriority(.defaultLow, for: .horizontal)
-        addSubview(row)
-
-        NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-            badge.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 6),
-            badge.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            badge.widthAnchor.constraint(equalToConstant: 30),
-            badge.heightAnchor.constraint(equalToConstant: 13),
-
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
-            row.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 6),
-
-            noteLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            noteLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            noteLabel.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 6),
-            noteLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    /// Marks the state the switch is actually in.
-    func setCurrent(_ current: Bool) {
-        badge.isHidden = !current
-    }
-
-    func setSpotlight(_ lit: Bool) {
-        layer?.borderColor = (lit ? Brand.accentAlpha(0.85) : Brand.stroke).cgColor
-        layer?.backgroundColor = (lit ? Brand.accentAlpha(0.07) : Brand.surface).cgColor
-    }
-
-    private static func paper(_ image: NSImage, height: CGFloat) -> NSView {
+    private static func paper(containing view: NSView, height: CGFloat) -> NSView {
         let container = NSView()
         container.wantsLayer = true
         container.layer?.cornerRadius = 6
         container.layer?.backgroundColor = NSColor.white.cgColor
         container.translatesAutoresizingMaskIntoConstraints = false
-        let view = NSImageView()
-        view.image = image
-        view.imageScaling = .scaleProportionallyDown
-        view.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(view)
-        let scale = height / max(image.size.height, 1)
         NSLayoutConstraint.activate([
             container.heightAnchor.constraint(equalToConstant: height),
-            view.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 5),
-            view.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -5),
-            view.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
-            view.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
+            view.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 6),
+            view.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
+            view.topAnchor.constraint(equalTo: container.topAnchor, constant: 5),
+            view.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -5),
         ])
-        // Keep the paper close to the picture's aspect ratio instead of stretching.
-        container.widthAnchor.constraint(equalToConstant: min(image.size.width * scale + 10, 260)).isActive = true
+        if let image = (view as? NSImageView)?.image {
+            let scale = height / max(image.size.height, 1)
+            container.widthAnchor.constraint(equalToConstant: min(image.size.width * scale + 12, 320)).isActive = true
+        } else {
+            container.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
+        }
         return container
     }
 
     static func render(_ latex: String) -> NSImage? {
-        let output = MiniLatexRenderer.render(latex, baseSize: 20, maxWidth: 230, scale: 2)
+        let output = MiniLatexRenderer.render(latex, baseSize: 20, maxWidth: 240, scale: 2)
         guard let image = output.image else { return nil }
         // The 2x pixels are kept as points so the sample stays crisp at this size.
         return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
