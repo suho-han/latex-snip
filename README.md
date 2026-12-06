@@ -92,7 +92,7 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 - **적용은 기본 켜짐.** 새 릴리스가 있으면 zip 을 임시 폴더에 받아 ① `CFBundleIdentifier` ② `CFBundleShortVersionString` ③ `codesign --verify --deep --strict` ④ 서명 팀(`XFC9GKL27H`) 을 확인한 뒤에만 `/Applications/LaTeXSnip.app` 을 교체하고 다시 실행한다. 넷 중 하나라도 어긋나면 아무것도 바꾸지 않고 로그에 이유를 남긴다. 설정 창에서 끌 수 있고, 캡처가 진행 중이면 미룬다.
 - **개발 빌드는 절대 교체되지 않는다.** `scripts/build-app.sh` 는 HEAD 가 정확히 `v*` 태그 위에 있을 때만 `Info.plist` 의 `LaTeXSnipReleaseTag` 를 채운다. 태그가 없으면 `development` 로 보고하고 자동 설치는 물론 `--update-apply` 도 거부한다.
 - 설치본은 자기를 빌드한 커밋(`LaTeXSnipSourceCommit`)과 릴리스 태그(`LaTeXSnipReleaseTag`)를 들고 있다. `--update-check` 가 둘 다 보여 준다.
-- 로그: `~/Library/Logs/LaTeXSnip.log`(확인 결과 한 줄, 교체 스크립트 경로). 설정 ▸ **고급** ▸ **업데이트 로그** 로 연다.
+- 로그: `~/Library/Logs/LaTeXSnip.log` 에 `update: check state=… current=… latest=… canApply=…` 한 줄과 교체 스크립트 경로가 남는다. 설정 ▸ **고급** ▸ **로그 열기** 로 연다.
 - 메뉴 막대: 새 릴리스가 있으면 "업데이트 설치 — 새 버전 0.2.0 이 있습니다" 항목이 생긴다. 없으면 "업데이트 확인" 에 마지막 결과가 붙는다.
 
 ### 릴리스 만들기

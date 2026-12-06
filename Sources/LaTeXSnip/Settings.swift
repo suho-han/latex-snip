@@ -92,6 +92,8 @@ public final class SettingsStore {
         static let accentFix = "accentFix"
         static let hasOnboarded = "hasOnboarded"
         static let updateFeedURL = "updateFeedURL"
+        static let updateChannel = "updateChannel"
+        static let updateApplySchema = "updateApplySchema"
         static let updateAutoCheck = "updateAutoCheck"
         static let updateAutoApply = "updateAutoApply"
         static let updateIntervalMinutes = "updateIntervalMinutes"
@@ -301,8 +303,18 @@ public final class SettingsStore {
     /// happens for release builds, and a capture in progress defers it, so it
     /// is on by default; the switch in settings turns it off.
     public var updateAutoApply: Bool {
-        get { defaults.object(forKey: Key.updateAutoApply) as? Bool ?? true }
-        set { defaults.set(newValue, forKey: Key.updateAutoApply) }
+        get {
+            // The switch used to default to off ("rebuild from source" was a big
+            // action). A value stored under the old channel is that default, not
+            // a choice, so it is ignored once for the release channel.
+            let migrated = defaults.string(forKey: Key.updateApplySchema) == SettingsStore.updateChannel
+            guard migrated else { return true }
+            return defaults.object(forKey: Key.updateAutoApply) as? Bool ?? true
+        }
+        set {
+            defaults.set(SettingsStore.updateChannel, forKey: Key.updateApplySchema)
+            defaults.set(newValue, forKey: Key.updateAutoApply)
+        }
     }
 
     /// 6 hours: a source-level tool does not change often enough to poll more.
@@ -319,10 +331,21 @@ public final class SettingsStore {
         set { defaults.set(newValue, forKey: Key.updateLastSummary) }
     }
 
+    /// Identifies the update channel that produced the stored summary: a
+    /// result written by the old git-based channel ("새 버전이 있지만 자동으로
+    /// 적용할 수 없습니다") must not be shown as if it were about releases.
+    public static let updateChannel = "release-v1"
+
     /// The same check result phrased for the user (no hashes or paths).
     public var updateLastUserSummary: String {
-        get { defaults.string(forKey: Key.updateLastUserSummary) ?? "" }
-        set { defaults.set(newValue, forKey: Key.updateLastUserSummary) }
+        get {
+            guard defaults.string(forKey: Key.updateChannel) == SettingsStore.updateChannel else { return "" }
+            return defaults.string(forKey: Key.updateLastUserSummary) ?? ""
+        }
+        set {
+            defaults.set(SettingsStore.updateChannel, forKey: Key.updateChannel)
+            defaults.set(newValue, forKey: Key.updateLastUserSummary)
+        }
     }
 
     public var updateLastCheckedAt: Date? {

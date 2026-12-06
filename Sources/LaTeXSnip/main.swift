@@ -78,7 +78,6 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --release-feed <url>  업데이트 확인에 쓸 피드 (파일 경로나 http 주소)
   LaTeXSnip --install-dir <dir>   --update-apply 가 설치할 상위 폴더 (기본 /Applications)
   LaTeXSnip --relaunch            설치 후 앱을 다시 실행 (--install-dir 를 쓸 때 기본 꺼짐)
-  LaTeXSnip --repo <경로>      업데이트 소스 저장소를 이 실행에서만 지정
   LaTeXSnip --version
   LaTeXSnip --help
 """

@@ -123,7 +123,7 @@ final class SettingsViewController: NSViewController {
     private let updateCheckCheck = BrandSwitch(title: "새 버전이 있는지 주기적으로 확인",
                                                subtitle: "새 버전이 있으면 메뉴에서 알려드립니다")
     private let updateApplyCheck = BrandSwitch(title: "새 버전 자동 적용",
-                                               subtitle: "소스를 내려받아 다시 빌드하고 앱을 재실행합니다")
+                                               subtitle: "릴리스에서 받은 앱으로 교체하고 다시 실행합니다")
     private let updateIntervalPopup = BrandPopUp(frame: .zero, pullsDown: false)
     private let updateStatusLabel = NSTextField(labelWithString: "")
     private let permissionPill = BrandPill()
@@ -428,6 +428,7 @@ final class SettingsViewController: NSViewController {
         let updateRows: [NSView] = [
             updateCheckCheck,
             horizontalRow(label: "확인 주기", control: updateIntervalPopup, stretch: false),
+            updateApplyCheck,
             updateStatusLabel,
             rowContainer(updateButtonRow),
         ]
@@ -437,9 +438,8 @@ final class SettingsViewController: NSViewController {
         let feedBox = fieldBox(updateFeedField, placeholder: "비우면 GitHub 최신 릴리스")
 
         let logButton = BrandButton(title: "로그 열기", weight: .ghost, target: self, action: #selector(openLog))
-        let updateLogButton = BrandButton(title: "업데이트 로그", weight: .ghost, target: self, action: #selector(openUpdateLog))
         let resetPermissionButton = BrandButton(title: "권한 초기화", weight: .ghost, target: self, action: #selector(resetPermission))
-        let tools = NSStackView(views: [logButton, updateLogButton, resetPermissionButton])
+        let tools = NSStackView(views: [logButton, resetPermissionButton])
         tools.orientation = .horizontal
         tools.spacing = 8
         tools.alignment = .centerY
@@ -451,8 +451,6 @@ final class SettingsViewController: NSViewController {
             fieldRow("Base URL", baseURLBox),
             divider(),
             fieldRow("릴리스 피드", feedBox),
-            divider(),
-            updateApplyCheck,
             divider(),
             rowContainer(tools),
         ]
@@ -783,15 +781,6 @@ final class SettingsViewController: NSViewController {
 
     @objc private func openLog() {
         NSWorkspace.shared.open(Log.shared.fileURL)
-    }
-
-    @objc private func openUpdateLog() {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/LaTeXSnip-update.log")
-        if !FileManager.default.fileExists(atPath: url.path) {
-            FileManager.default.createFile(atPath: url.path, contents: Data())
-        }
-        NSWorkspace.shared.open(url)
     }
 
     @objc private func resetPermission() {
