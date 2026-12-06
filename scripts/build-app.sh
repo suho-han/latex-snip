@@ -34,6 +34,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/LaTeXSnip"
 cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
+# Real paper crops used by the recognition-switch examples in settings.
+if [ -d "$ROOT/Resources/Demos" ]; then
+  cp -R "$ROOT/Resources/Demos" "$APP/Contents/Resources/Demos"
+fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # The installed app remembers which checkout built it, so the update check can

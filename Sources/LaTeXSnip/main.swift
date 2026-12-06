@@ -244,6 +244,8 @@ if arguments.contains("--selftest") {
 if arguments.contains("--demo-settings") {
     // Opens the settings window; with --snapshot it also writes a PNG so the
     // custom chrome and controls can be reviewed without screen recording.
+    // The example strips animate; a snapshot must not catch them mid-walk.
+    BrandDemoStrip.ambientEnabled = arguments.contains("--animate")
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let controller = SettingsWindowController()
@@ -270,7 +272,8 @@ if arguments.contains("--demo-settings") {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
-        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { _ in
+        let shotDelay = Double(value(for: "--snapshot-delay", in: arguments) ?? "0.4") ?? 0.4
+        Timer.scheduledTimer(withTimeInterval: shotDelay, repeats: false) { _ in
             var note = ""
             if let path = value(for: "--snapshot", in: arguments),
                let view = controller.window?.contentView {
