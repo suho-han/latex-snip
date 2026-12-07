@@ -233,14 +233,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         Clipboard.copy(history[index])
     }
 
-    /// Periodic git check. It only reports unless the user turned auto-update
-    /// on, and it never runs while a capture is open.
+    /// Periodic release check. It only reports unless auto-update is on, and it
+    /// never runs while a capture is open.
     private func startUpdateChecks() {
         let scheduler = UpdateScheduler.shared
         scheduler.isIdle = { !SnipController.shared.isCapturing }
         scheduler.onReport = { report in
             Log.shared.write("update: menu shows '" + report.summary + "'")
         }
+        // An update staged by the previous run either replaced this bundle (the
+        // build stamp changed) or it did not (offer the release again).
+        scheduler.settlePendingInstall()
         scheduler.start()
     }
 

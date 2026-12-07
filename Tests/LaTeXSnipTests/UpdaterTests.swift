@@ -121,6 +121,55 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset), .upToDate)
     }
 
+    func testDigestDecidesWhenTheSameVersionIsRepublished() {
+        let v = ReleaseVersion("0.1.0")
+        let asset = ReleaseAsset(name: "LaTeXSnip-0.1.0.zip", url: "https://example.com/a.zip",
+                                 digest: "sha256:AAAABBBB")
+        XCTAssertEqual(asset.sha256, "aaaabbbb")
+        let built = Date(timeIntervalSince1970: 1_800_000_000)
+        // 캐시가 같은 파일을 계속 내려 주는 동안은 "최신"이다(재설치 반복 방지)
+        XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset,
+                                           publishedAt: built, installedBuiltAt: built,
+                                           installedDigest: "aaaabbbb"), .upToDate)
+        // 자산이 바뀌면 게시 시각이 같아도 새 빌드다
+        XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset,
+                                           publishedAt: built, installedBuiltAt: built,
+                                           installedDigest: "ccccdddd"), .available)
+        // 체크섬이 없는 서버면 예전처럼 시각으로 판단한다
+        let noDigest = ReleaseAsset(name: "LaTeXSnip-0.1.0.zip", url: "https://example.com/a.zip")
+        XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: noDigest,
+                                           publishedAt: built.addingTimeInterval(600),
+                                           installedBuiltAt: built,
+                                           installedDigest: "aaaabbbb"), .available)
+    }
+
+    func testFeedReadsTheAssetDigest() throws {
+        let json = """
+        {"tag_name":"v0.1.0","published_at":"2026-12-07T10:18:36Z",
+         "assets":[{"name":"LaTeXSnip-0.1.0.zip","browser_download_url":"https://example.com/a.zip",
+                    "size":10,"digest":"sha256:67194B22"}]}
+        """
+        let info = try ReleaseFeed.parse(Data(json.utf8)).get()
+        XCTAssertEqual(info.installerAsset?.sha256, "67194b22")
+        XCTAssertNotNil(info.publishedAt)
+    }
+
+    func testInstallerRejectsBytesThatDoNotMatchTheReleaseChecksum() throws {
+        let root = try makeTempDirectory("digest")
+        let zip = root.appendingPathComponent("LaTeXSnip-0.1.0.zip")
+        try Data("zip-bytes".utf8).write(to: zip)
+        let installer = ReleaseInstaller(workRoot: root)
+        let result = installer.stage(assetURL: zip, expectedVersion: "0.1.0",
+                                     expectedSHA256: String(repeating: "0", count: 64))
+        guard case .failure(let failure) = result else {
+            return XCTFail("a checksum mismatch must not be staged")
+        }
+        XCTAssertTrue(failure.message.contains("체크섬"), failure.message)
+        // 실패하면 임시 폴더도 남기지 않는다
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        XCTAssertEqual(leftovers.filter { $0.hasPrefix("latexsnip-release-") }.count, 0)
+    }
+
     func testRebuildIsReportedForUsers() {
         var report = UpdateReport()
         report.state = .available

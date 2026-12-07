@@ -18,12 +18,18 @@ public final class UpdateScheduler {
     /// and asking for the screen-recording permission at that point.
     public static let firstCheckDelay: TimeInterval = 20
     public static let minimumInterval: TimeInterval = 60
+    /// A check that could not answer (no release yet, a release being replaced,
+    /// the download cache still serving the previous file) is retried soon
+    /// instead of leaving the app stale for the whole interval.
+    public static let retryDelay: TimeInterval = 600
 
     private let settings: SettingsStore
     /// Built per check so a feed changed in settings takes effect immediately.
     private var updater: Updater
     private var timer: Timer?
     private var firstCheck: DispatchWorkItem?
+    private var retry: DispatchWorkItem?
+    private var failures = 0
 
     public private(set) var lastReport: UpdateReport?
     public private(set) var isApplying = false
@@ -64,6 +70,26 @@ public final class UpdateScheduler {
         timer = nil
         firstCheck?.cancel()
         firstCheck = nil
+        retry?.cancel()
+        retry = nil
+    }
+
+    /// Called once at launch: if the previous run staged an update and the build
+    /// stamp did not change, the swap did not happen, so the digest is forgotten
+    /// and the next check offers the same release again.
+    public func settlePendingInstall() {
+        let pending = settings.updatePendingDigest
+        guard !pending.isEmpty else { return }
+        let expected = settings.updatePendingBuild
+        let current = Updater.installedBuild
+        settings.updatePendingDigest = ""
+        settings.updatePendingBuild = ""
+        if current != expected, !current.isEmpty {
+            settings.updateInstalledDigest = pending
+            Log.shared.write("update: installed digest recorded (\(pending.prefix(12))) build=\(current)")
+        } else {
+            Log.shared.write("update: previous update did not stick (build=\(current), pending=\(pending.prefix(12))) — will retry")
+        }
     }
 
     /// One check. The argument, when given, overrides the saved auto-update
@@ -83,6 +109,12 @@ public final class UpdateScheduler {
         updater = Updater(feedURL: settings.updateFeedURL)
         let report = updater.check()
         publish(report)
+        if case .failed = report.state {
+            failures += 1
+            scheduleRetry()
+        } else {
+            failures = 0
+        }
 
         let wantsApply = autoApply ?? settings.updateAutoApply
         var reason = ""
@@ -102,6 +134,15 @@ public final class UpdateScheduler {
         apply(report: report)
     }
 
+    private func scheduleRetry() {
+        retry?.cancel()
+        let delay = UpdateScheduler.retryDelay * Double(min(failures, 6))
+        let work = DispatchWorkItem { [weak self] in self?.checkNow() }
+        retry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        Log.shared.write("update: check could not answer — retrying in \(Int(delay))s")
+    }
+
     /// Stages the release and starts the swap. The shell replaces this bundle
     /// and relaunches the app, which ends this process.
     public func apply(report: UpdateReport) {
@@ -113,6 +154,10 @@ public final class UpdateScheduler {
         isApplying = true
         settings.updateLastSummary = "적용 시작: " + report.summary
         Log.shared.write("update: applying \(report.summary) asset=\(report.assetName)")
+        // Remember which artifact is going in, so the next launch can tell
+        // whether the swap actually replaced the bundle.
+        settings.updatePendingDigest = report.assetDigest
+        settings.updatePendingBuild = Updater.installedBuild
         let started = updater.apply(report: report)
         if started {
             HUD.shared.show("업데이트 " + report.latestVersion + " 설치 중 — 곧 다시 실행됩니다", spinning: true, near: nil, duration: 20)
@@ -123,6 +168,10 @@ public final class UpdateScheduler {
             }
         } else {
             isApplying = false
+            settings.updatePendingDigest = ""
+            settings.updatePendingBuild = ""
+            failures += 1
+            scheduleRetry()
             settings.updateLastSummary = "업데이트를 준비하지 못했습니다 — 로그를 확인하세요"
             settings.updateLastUserSummary = "업데이트를 준비하지 못했습니다"
             HUD.shared.show("업데이트를 준비하지 못했습니다", spinning: false, near: nil, duration: 4)

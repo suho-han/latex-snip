@@ -1,3 +1,4 @@
+import CommonCrypto
 import Foundation
 
 /// Downloads a release zip, proves it is a signed LaTeXSnip of the expected
@@ -36,7 +37,8 @@ public struct ReleaseInstaller {
 
     /// Downloads and unpacks into a scratch directory, then verifies.
     /// The caller owns the returned directory and should install or delete it.
-    public func stage(assetURL: URL, expectedVersion: String) -> Result<Staged, Failure> {
+    public func stage(assetURL: URL, expectedVersion: String,
+                      expectedSHA256: String = "") -> Result<Staged, Failure> {
         let scratch = (workRoot ?? fileManager.temporaryDirectory)
             .appendingPathComponent("latexsnip-release-\(UUID().uuidString.prefix(8))")
         do {
@@ -48,6 +50,17 @@ public struct ReleaseInstaller {
         guard let data = download(assetURL) else {
             try? fileManager.removeItem(at: scratch)
             return .failure(Failure("내려받지 못했습니다: " + assetURL.absoluteString))
+        }
+        // GitHub reports a sha256 per asset. It also lags a few minutes behind a
+        // release that was replaced in place, which is the case this project uses
+        // while it is still 0.1.0: never install bytes the release does not
+        // describe.
+        if !expectedSHA256.isEmpty {
+            let actual = ReleaseInstaller.sha256(of: data)
+            guard actual == expectedSHA256.lowercased() else {
+                try? fileManager.removeItem(at: scratch)
+                return .failure(Failure("내려받은 파일이 릴리스 체크섬과 다릅니다 (배포 캐시가 아직 갱신되지 않았습니다) — 잠시 후 다시 시도합니다"))
+            }
         }
         let zip = scratch.appendingPathComponent("release.zip")
         do {
@@ -160,7 +173,18 @@ public struct ReleaseInstaller {
         return true
     }
 
+    /// Lowercase hex sha256 of the downloaded bytes.
+    public static func sha256(of data: Data) -> String {
+        var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        data.withUnsafeBytes { buffer in
+            _ = CC_SHA256(buffer.baseAddress, CC_LONG(data.count), &digest)
+        }
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
     private func download(_ url: URL) -> Data? {
+        // A file:// asset is how the update path is tested without the network.
+        if url.isFileURL { return try? Data(contentsOf: url) }
         var request = URLRequest(url: url)
         request.setValue("LaTeXSnip", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 120

@@ -86,6 +86,9 @@ public final class SettingsStore {
         static let updateFeedURL = "updateFeedURL"
         static let updateChannel = "updateChannel"
         static let updateApplySchema = "updateApplySchema"
+        static let updateInstalledDigest = "updateInstalledDigest"
+        static let updatePendingDigest = "updatePendingDigest"
+        static let updatePendingBuild = "updatePendingBuild"
         static let updateAutoCheck = "updateAutoCheck"
         static let updateAutoApply = "updateAutoApply"
         static let updateIntervalMinutes = "updateIntervalMinutes"
@@ -303,6 +306,26 @@ public final class SettingsStore {
             return stored > 0 ? stored : 360
         }
         set { defaults.set(newValue, forKey: Key.updateIntervalMinutes) }
+    }
+
+    /// sha256 of the release asset this app was installed from (empty when it
+    /// was installed by hand). Lets a replaced release be recognised even if the
+    /// download cache still serves the previous file.
+    public var updateInstalledDigest: String {
+        get { defaults.string(forKey: Key.updateInstalledDigest) ?? "" }
+        set { defaults.set(newValue, forKey: Key.updateInstalledDigest) }
+    }
+
+    /// Written right before the swap and confirmed after the relaunch: if the
+    /// running build is the one recorded here, the swap happened.
+    public var updatePendingDigest: String {
+        get { defaults.string(forKey: Key.updatePendingDigest) ?? "" }
+        set { defaults.set(newValue, forKey: Key.updatePendingDigest) }
+    }
+
+    public var updatePendingBuild: String {
+        get { defaults.string(forKey: Key.updatePendingBuild) ?? "" }
+        set { defaults.set(newValue, forKey: Key.updatePendingBuild) }
     }
 
     public var updateLastSummary: String {

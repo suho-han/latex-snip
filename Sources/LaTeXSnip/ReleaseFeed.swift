@@ -72,11 +72,19 @@ public struct ReleaseAsset: Equatable {
     public var name: String
     public var url: String
     public var size: Int
+    /// "sha256:<hex>" as GitHub reports it. Empty when the server omits it.
+    public var digest: String
 
-    public init(name: String, url: String, size: Int = 0) {
+    public init(name: String, url: String, size: Int = 0, digest: String = "") {
         self.name = name
         self.url = url
         self.size = size
+        self.digest = digest
+    }
+
+    public var sha256: String {
+        guard digest.lowercased().hasPrefix("sha256:") else { return "" }
+        return String(digest.dropFirst("sha256:".count)).lowercased()
     }
 }
 
@@ -222,7 +230,8 @@ public struct ReleaseFeed {
             guard let name = raw["name"] as? String else { continue }
             let url = (raw["browser_download_url"] as? String) ?? (raw["url"] as? String) ?? ""
             let size = (raw["size"] as? Int) ?? 0
-            info.assets.append(ReleaseAsset(name: name, url: url, size: size))
+            let digest = (raw["digest"] as? String) ?? ""
+            info.assets.append(ReleaseAsset(name: name, url: url, size: size, digest: digest))
         }
         return .success(info)
     }

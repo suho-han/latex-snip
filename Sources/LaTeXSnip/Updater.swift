@@ -25,6 +25,10 @@ public struct UpdateReport: Equatable {
     public var latestVersion = ""
     public var assetURL = ""
     public var assetName = ""
+    public var assetDigest = ""
+    /// 지난번에 설치를 마친 자산의 sha256 (설정에 저장). 배포가 캐시 때문에
+    /// 같은 파일을 다시 내려 주는 것을 구분하는 데 쓴다.
+    public var installedDigest = ""
     public var pageURL = ""
     public var latestPublishedAt: Date?
     public var builtAt: Date?
@@ -107,6 +111,8 @@ public struct UpdateReport: Equatable {
             "isRebuild": isRebuild ? "true" : "false",
             "published": latestPublishedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
             "builtAt": builtAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
+            "assetDigest": assetDigest,
+            "installedDigest": installedDigest,
             "assetURL": assetURL,
             "canApply": canApply ? "true" : "false",
             "detail": detail,
@@ -134,7 +140,8 @@ public enum UpdateMath {
                                 latest: ReleaseVersion?,
                                 asset: ReleaseAsset?,
                                 publishedAt: Date? = nil,
-                                installedBuiltAt: Date? = nil) -> UpdateState {
+                                installedBuiltAt: Date? = nil,
+                                installedDigest: String = "") -> UpdateState {
         guard let current else {
             return .development("릴리스 빌드가 아닙니다 (개발 체크아웃에서 빌드)")
         }
@@ -148,8 +155,13 @@ public enum UpdateMath {
             return .available
         }
         if latest < current { return .upToDate }
-        // 같은 버전: 버전 번호를 유지한 채 릴리스 자산만 다시 올리는 방식을 쓰므로
-        // 설치본의 빌드 시각과 릴리스 게시 시각을 비교한다.
+        // 같은 버전: 버전 번호를 유지한 채 릴리스 자산만 다시 올리는 방식을 쓴다.
+        // 체크섬을 알면 그걸로(같은 파일을 다시 내려 주는 캐시를 걸러낸다),
+        // 모르면 설치본 빌드 시각과 릴리스 게시 시각을 비교한다.
+        if !installedDigest.isEmpty, let asset, !asset.sha256.isEmpty {
+            guard asset.sha256 != installedDigest.lowercased() else { return .upToDate }
+            return .available
+        }
         guard let publishedAt, let installedBuiltAt else { return .upToDate }
         guard publishedAt.timeIntervalSince(installedBuiltAt) > republishGrace else { return .upToDate }
         guard asset != nil else { return .blocked("릴리스 " + latest.raw + " 에 설치 파일(zip)이 없습니다") }
@@ -234,6 +246,7 @@ public final class Updater {
         if let asset = latest.installerAsset {
             report.assetURL = asset.url
             report.assetName = asset.name
+            report.assetDigest = asset.sha256
         }
 
         // A development build is not compared at all: it is newer or older by
@@ -244,12 +257,21 @@ public final class Updater {
         }
 
         report.latestPublishedAt = latest.publishedAt
+        report.installedDigest = settingsDigest()
+
         report.state = UpdateMath.classify(current: ReleaseVersion(report.currentTag),
                                            latest: latest.version,
                                            asset: latest.installerAsset,
                                            publishedAt: latest.publishedAt,
-                                           installedBuiltAt: report.builtAt)
+                                           installedBuiltAt: report.builtAt,
+                                           installedDigest: report.installedDigest)
         return report
+    }
+
+    /// Digest of the asset this build was installed from, if it was installed
+    /// by the updater (a first manual install has none).
+    private func settingsDigest() -> String {
+        SettingsStore.shared.updateInstalledDigest
     }
 
     private func text(for version: ReleaseVersion) -> String {
@@ -263,7 +285,8 @@ public final class Updater {
                       relaunch: Bool = true) -> Bool {
         guard report.canApply, let remote = URL(string: report.assetURL) else { return false }
         let installer = ReleaseInstaller()
-        switch installer.stage(assetURL: remote, expectedVersion: report.latestVersion) {
+        switch installer.stage(assetURL: remote, expectedVersion: report.latestVersion,
+                               expectedSHA256: report.assetDigest) {
         case .failure(let error):
             Log.shared.write("update: stage failed: " + error.message)
             return false
@@ -281,7 +304,8 @@ public final class Updater {
             return 3
         }
         let installer = ReleaseInstaller()
-        switch installer.stage(assetURL: remote, expectedVersion: report.latestVersion) {
+        switch installer.stage(assetURL: remote, expectedVersion: report.latestVersion,
+                               expectedSHA256: report.assetDigest) {
         case .failure(let error):
             FileHandle.standardError.write(Data(("내려받기 실패: " + error.message + "\n").utf8))
             return 1
