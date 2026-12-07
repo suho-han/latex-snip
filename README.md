@@ -74,9 +74,10 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 앱은 **릴리스만** 따라간다. 개발 체크아웃에서 빌드한 앱은 스스로를 갈아입지 않는다 — 개발 중에는 `./scripts/install.sh` 로 직접 재설치한다.
 
     LaTeXSnip --update-check                 # 지금 확인 (사람용)
-    LaTeXSnip --update-check --json          # 기계용: state/latestTag/asset/canApply …
-    LaTeXSnip --update-apply                 # 내려받기 → 서명·버전 검증 → /Applications 교체 → 재실행
+    LaTeXSnip --update-check --json          # 기계용: state/latestTag/asset/assetDigest/feedSource …
+    LaTeXSnip --update-apply                 # 내려받기 → 서명·버전·체크섬 검증 → /Applications 교체 → 재실행
     LaTeXSnip --update-check --release-feed http://127.0.0.1:28471/latest.json   # 피드 바꿔 보기(테스트)
+    LaTeXSnip --update-check --release-feed https://github.com/suho-han/latex-snip/releases.atom   # Atom 경로만으로 확인
 
 `--update-check` 는 다섯 가지로만 답한다.
 
@@ -91,6 +92,7 @@ Homebrew는 `curl` 로 받아서 설치하므로 **quarantine 속성이 붙지 �
 동작 규칙:
 
 - **확인은 기본 켜짐, 6시간 간격**(앱을 켜고 20초 뒤 첫 확인). `https://api.github.com/repos/suho-han/latex-snip/releases/latest` 한 번을 **익명으로** 읽는다 — 앱은 GitHub 토큰을 저장하지 않는다. 그래서 저장소가 공개여야 하고, 비공개면 `failed`("릴리스가 없거나 저장소가 비공개입니다")로 정직하게 끝난다.
+- **API 가 막으면 Atom 피드로 한 번 더 묻는다.** GitHub 의 익명 API 는 **시간당 60회/IP** 라, 확인이 잦거나 같은 주소를 쓰는 사람이 많으면 `403` 이 온다. 그때는 웹 프런트가 주는 `https://github.com/suho-han/latex-snip/releases.atom`(API 한도 밖)으로 다시 확인한다. Atom 은 파일 목록을 주지 않으므로 자산 경로는 릴리스 규칙(`releases/download/<태그>/LaTeXSnip-<버전>.zip`)으로 만들고, **체크섬은 함께 올리는 `…zip.sha256` 자산**으로 검증한다. `--update-check --json` 의 `feedSource` 가 `api`/`atom` 중 무엇이 답했는지 알려 준다.
 - **적용은 기본 켜짐.** 새 릴리스가 있으면 zip 을 임시 폴더에 받아 ① `CFBundleIdentifier` ② `CFBundleShortVersionString` ③ 릴리스가 밝힌 `sha256` 체크섬 ④ `codesign --verify --deep --strict` ⑤ 서명 팀(`XFC9GKL27H`) 을 확인한 뒤에만 `/Applications/LaTeXSnip.app` 을 교체하고 다시 실행한다. 하나라도 어긋나면 아무것도 바꾸지 않고 로그에 이유를 남긴다. 설정 창에서 끌 수 있고, 캡처가 진행 중이면 미룬다.
 - **받은 파일이 체크섬과 다르면 설치하지 않는다.** 같은 번호로 릴리스를 다시 올리면 GitHub 의 배포 캐시가 몇 분 동안 이전 zip 을 내려 주기도 한다. 그때는 "내려받은 파일이 릴리스 체크섬과 다릅니다"로 멈추고 다음 확인에서 다시 시도한다(이전 파일이 설치되는 일은 없다).
 - **교체가 실제로 됐는지는 다음 실행에서 확인한다.** 교체 직전에 받은 자산의 체크섬을 `updatePendingDigest` 로 적어 두고, 다시 실행됐을 때 빌드 도장이 바뀌었으면 `updateInstalledDigest` 로 확정한다. 도장이 그대로면 교체가 실패한 것이므로 기록을 버리고 다음 확인에서 같은 릴리스를 다시 제안한다.
