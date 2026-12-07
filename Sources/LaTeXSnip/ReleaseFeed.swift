@@ -367,20 +367,6 @@ public struct ReleaseFeed {
         return String(text[tagEnd.upperBound..<close.lowerBound])
     }
 
-    static func allElements(_ name: String, in text: String) -> [String] {
-        var found: [String] = []
-        var search = text.startIndex..<text.endIndex
-        while let open = text.range(of: "<" + name, range: search) {
-            if let close = text.range(of: "</" + name + ">", range: open.upperBound..<text.endIndex) {
-                found.append(String(text[open.upperBound..<close.lowerBound]))
-                search = close.upperBound..<text.endIndex
-            } else {
-                break
-            }
-        }
-        return found
-    }
-
     static func plainText(_ text: String) -> String {
         text.replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "&lt;", with: "<")
