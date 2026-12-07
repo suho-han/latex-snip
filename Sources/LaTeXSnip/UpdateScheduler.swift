@@ -160,7 +160,11 @@ public final class UpdateScheduler {
         settings.updatePendingBuild = Updater.installedBuild
         let started = updater.apply(report: report)
         if started {
-            HUD.shared.show("업데이트 " + report.latestVersion + " 설치 중 — 곧 다시 실행됩니다", spinning: true, near: nil, duration: 20)
+            // apply() runs on a utility queue: every AppKit call belongs on main.
+            DispatchQueue.main.async {
+                HUD.shared.show("업데이트 " + report.latestVersion + " 설치 중 — 곧 다시 실행됩니다",
+                                spinning: true, near: nil, duration: 20)
+            }
             // Give the swap script a moment to start, then quit so the bundle
             // is not busy when it is replaced.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -174,7 +178,9 @@ public final class UpdateScheduler {
             scheduleRetry()
             settings.updateLastSummary = "업데이트를 준비하지 못했습니다 — 로그를 확인하세요"
             settings.updateLastUserSummary = "업데이트를 준비하지 못했습니다"
-            HUD.shared.show("업데이트를 준비하지 못했습니다", spinning: false, near: nil, duration: 4)
+            DispatchQueue.main.async {
+                HUD.shared.show("업데이트를 준비하지 못했습니다", spinning: false, near: nil, duration: 4)
+            }
         }
     }
 
