@@ -38,7 +38,8 @@ public struct ReleaseInstaller {
     /// Downloads and unpacks into a scratch directory, then verifies.
     /// The caller owns the returned directory and should install or delete it.
     public func stage(assetURL: URL, expectedVersion: String,
-                      expectedSHA256: String = "") -> Result<Staged, Failure> {
+                      expectedSHA256: String = "",
+                      checksumURL: URL? = nil) -> Result<Staged, Failure> {
         let scratch = (workRoot ?? fileManager.temporaryDirectory)
             .appendingPathComponent("latexsnip-release-\(UUID().uuidString.prefix(8))")
         do {
@@ -55,9 +56,24 @@ public struct ReleaseInstaller {
         // release that was replaced in place, which is the case this project uses
         // while it is still 0.1.0: never install bytes the release does not
         // describe.
-        if !expectedSHA256.isEmpty {
+        // 체크섬: 릴리스가 API digest 를 주면 그것을, 없으면 함께 배포한
+        // `…zip.sha256` 파일을 쓴다(둘 다 없으면 서명 검증만 남는다).
+        var wanted = expectedSHA256
+        if wanted.isEmpty, let checksumURL {
+            guard let raw = download(checksumURL),
+                  let text = String(data: raw, encoding: .utf8) else {
+                try? fileManager.removeItem(at: scratch)
+                return .failure(Failure("릴리스 체크섬 파일을 내려받지 못했습니다 — 잠시 후 다시 시도합니다"))
+            }
+            wanted = ReleaseInstaller.parseChecksumFile(text)
+            guard !wanted.isEmpty else {
+                try? fileManager.removeItem(at: scratch)
+                return .failure(Failure("릴리스 체크섬 파일을 읽지 못했습니다: " + checksumURL.absoluteString))
+            }
+        }
+        if !wanted.isEmpty {
             let actual = ReleaseInstaller.sha256(of: data)
-            guard actual == expectedSHA256.lowercased() else {
+            guard actual == wanted.lowercased() else {
                 try? fileManager.removeItem(at: scratch)
                 return .failure(Failure("내려받은 파일이 릴리스 체크섬과 다릅니다 (배포 캐시가 아직 갱신되지 않았습니다) — 잠시 후 다시 시도합니다"))
             }
@@ -174,6 +190,16 @@ public struct ReleaseInstaller {
     }
 
     /// Lowercase hex sha256 of the downloaded bytes.
+    /// `sha256sum` 출력 형식(`<hex>  <파일>`)과 hex 한 줄을 모두 받는다.
+    public static func parseChecksumFile(_ text: String) -> String {
+        for line in text.split(separator: "\n") {
+            let head = line.split(separator: " ").first.map(String.init) ?? ""
+            let hex = head.trimmingCharacters(in: .whitespaces).lowercased()
+            if hex.count == 64, hex.allSatisfy({ $0.isHexDigit }) { return hex }
+        }
+        return ""
+    }
+
     public static func sha256(of data: Data) -> String {
         var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
         data.withUnsafeBytes { buffer in

@@ -26,9 +26,13 @@ public struct UpdateReport: Equatable {
     public var assetURL = ""
     public var assetName = ""
     public var assetDigest = ""
+    /// `…zip.sha256` 자산 주소 (API digest 가 없을 때 체크섬 출처)
+    public var checksumURL = ""
     /// 지난번에 설치를 마친 자산의 sha256 (설정에 저장). 배포가 캐시 때문에
     /// 같은 파일을 다시 내려 주는 것을 구분하는 데 쓴다.
     public var installedDigest = ""
+    /// "api" 또는 "atom" — 어느 피드가 답했는지(진단용)
+    public var feedSource = ""
     public var pageURL = ""
     public var latestPublishedAt: Date?
     public var builtAt: Date?
@@ -112,6 +116,8 @@ public struct UpdateReport: Equatable {
             "published": latestPublishedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
             "builtAt": builtAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
             "assetDigest": assetDigest,
+            "checksumURL": checksumURL,
+            "feedSource": feedSource,
             "installedDigest": installedDigest,
             "assetURL": assetURL,
             "canApply": canApply ? "true" : "false",
@@ -231,12 +237,22 @@ public final class Updater {
         report.pageURL = ""
 
         let latest: ReleaseInfo
-        switch feed.fetch() {
+        var answered = feed.fetch()
+        var usedURL = feed.url
+        if case .failure(let primary) = answered, let atom = feed.atomURL {
+            // 익명 API 한도(시간당 60회/IP)·일시 장애에도 확인이 멈추지 않도록,
+            // 웹 프런트가 주는 Atom 피드로 한 번 더 물어본다(같은 한도 아님).
+            Log.shared.write("update: api answered \"\(primary.message)\" — trying the atom feed")
+            let retry = ReleaseFeed(url: atom, atomURL: nil).fetch()
+            if case .success = retry { answered = retry; usedURL = atom }
+        }
+        switch answered {
         case .success(let info):
             latest = info
+            report.feedSource = info.source.rawValue
         case .failure(let error):
             report.state = .failed(error.message)
-            report.detail = feed.url
+            report.detail = usedURL
             return report
         }
 
@@ -247,6 +263,12 @@ public final class Updater {
             report.assetURL = asset.url
             report.assetName = asset.name
             report.assetDigest = asset.sha256
+        }
+        if let checksum = latest.checksumAsset {
+            report.checksumURL = checksum.url
+        } else if report.feedSource == ReleaseInfo.Source.atom.rawValue, !report.assetURL.isEmpty {
+            // Atom 피드는 파일 목록을 주지 않는다 — 릴리스 규칙상 같은 이름 뒤에 .sha256
+            report.checksumURL = report.assetURL + ".sha256"
         }
 
         // A development build is not compared at all: it is newer or older by
@@ -286,7 +308,8 @@ public final class Updater {
         guard report.canApply, let remote = URL(string: report.assetURL) else { return false }
         let installer = ReleaseInstaller()
         switch installer.stage(assetURL: remote, expectedVersion: report.latestVersion,
-                               expectedSHA256: report.assetDigest) {
+                               expectedSHA256: report.assetDigest,
+                               checksumURL: report.checksumURL.isEmpty ? nil : URL(string: report.checksumURL)) {
         case .failure(let error):
             Log.shared.write("update: stage failed: " + error.message)
             return false
@@ -305,7 +328,8 @@ public final class Updater {
         }
         let installer = ReleaseInstaller()
         switch installer.stage(assetURL: remote, expectedVersion: report.latestVersion,
-                               expectedSHA256: report.assetDigest) {
+                               expectedSHA256: report.assetDigest,
+                               checksumURL: report.checksumURL.isEmpty ? nil : URL(string: report.checksumURL)) {
         case .failure(let error):
             FileHandle.standardError.write(Data(("내려받기 실패: " + error.message + "\n").utf8))
             return 1

@@ -90,11 +90,16 @@ public struct ReleaseAsset: Equatable {
 
 /// What the release feed says about the newest release.
 public struct ReleaseInfo: Equatable {
+    /// Where the answer came from: the JSON API (`releases/latest`) or the
+    /// release Atom feed, which GitHub serves without the API's rate limit.
+    public enum Source: String { case api, atom }
+
     public var tag: String
     public var title: String
     public var pageURL: String
     public var publishedAt: Date?
     public var assets: [ReleaseAsset]
+    public var source: Source = Source.api
 
     public init(tag: String, title: String = "", pageURL: String = "",
                 publishedAt: Date? = nil, assets: [ReleaseAsset] = []) {
@@ -120,6 +125,13 @@ public struct ReleaseInfo: Equatable {
             return named
         }
         return zips.first
+    }
+
+    /// The published `…zip.sha256` file, when the release has one. It keeps
+    /// checksum verification working when the API's own `digest` is missing
+    /// (the Atom feed reports no assets at all).
+    public var checksumAsset: ReleaseAsset? {
+        assets.first { $0.name.lowercased().hasSuffix(".zip.sha256") }
     }
 
     private var tagVersionText: String {
@@ -161,10 +173,14 @@ public struct ReleaseFeed {
 
     /// Used by tests and by `--release-feed`; a plain file path or http(s) URL.
     public let url: String
+    /// Where to ask when `url` cannot answer (GitHub's Atom feed). Derived from
+    /// an api.github.com URL; overridable so the fallback is testable offline.
+    public let atomURL: String?
     private let session: URLSession
 
-    public init(url: String = ReleaseFeed.defaultURL, timeout: TimeInterval = 20) {
+    public init(url: String = ReleaseFeed.defaultURL, atomURL: String? = nil, timeout: TimeInterval = 20) {
         self.url = url
+        self.atomURL = atomURL ?? ReleaseFeed.atomURL(for: url)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout * 2
@@ -184,6 +200,15 @@ public struct ReleaseFeed {
     /// Synchronous on purpose: the caller runs on a utility queue and the menu
     /// bar app has nothing else to do while a 20 s check is in flight.
     public func fetch() -> Result<ReleaseInfo, ReleaseFeedError> {
+        // The feed can be the Atom document itself (tests, --release-feed).
+        if url.lowercased().hasSuffix(".atom") {
+            if url.hasPrefix("/") || url.hasPrefix("file://") {
+                return ReleaseFeed.loadAtomFile(url)
+            }
+            return rawFetch(url).flatMap { data in
+                ReleaseFeed.parseAtom(data, repositoryURL: ReleaseFeed.repositoryURL(forAtom: url))
+            }
+        }
         if url.hasPrefix("/") || url.hasPrefix("file://") {
             return ReleaseFeed.loadFile(url)
         }
@@ -209,6 +234,42 @@ public struct ReleaseFeed {
         return result.flatMap { ReleaseFeed.parse($0) }
     }
 
+    /// GET a URL as bytes (no JSON/Atom assumption). Same semaphore shape as
+    /// `fetch()` so the caller stays synchronous.
+    func rawFetch(_ address: String) -> Result<Data, ReleaseFeedError> {
+        guard let request = ReleaseFeed.request(for: address) else {
+            return .failure(.malformed("주소가 올바르지 않습니다: " + address))
+        }
+        var result: Result<Data, ReleaseFeedError> = .failure(.transport("응답 없음"))
+        let semaphore = DispatchSemaphore(value: 0)
+        let task = session.dataTask(with: request) { data, response, error in
+            defer { semaphore.signal() }
+            if let error {
+                result = .failure(.transport(error.localizedDescription))
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 404 { result = .failure(.notFound); return }
+            guard status == 200 else { result = .failure(.http(status)); return }
+            guard let data else { result = .failure(.malformed("빈 응답")); return }
+            result = .success(data)
+        }
+        task.resume()
+        semaphore.wait()
+        return result
+    }
+
+    static func repositoryURL(forAtom url: String) -> String {
+        guard let range = url.range(of: "/releases.atom") else { return "" }
+        return String(url[url.startIndex..<range.lowerBound])
+    }
+
+    static func repositoryURL(forAPI url: String) -> String {
+        guard let range = url.range(of: "://api.github.com/repos/") else { return "" }
+        let slug = url[range.upperBound...].replacingOccurrences(of: "/releases/latest", with: "")
+        return "https://github.com/" + slug
+    }
+
     static func loadFile(_ path: String) -> Result<ReleaseInfo, ReleaseFeedError> {
         var file = path
         if file.hasPrefix("file://") { file = String(file.dropFirst("file://".count)) }
@@ -216,6 +277,13 @@ public struct ReleaseFeed {
             return .failure(.notFound)
         }
         return parse(data)
+    }
+
+    static func loadAtomFile(_ path: String) -> Result<ReleaseInfo, ReleaseFeedError> {
+        var file = path
+        if file.hasPrefix("file://") { file = String(file.dropFirst("file://".count)) }
+        guard let data = FileManager.default.contents(atPath: file) else { return .failure(.notFound) }
+        return parseAtom(data, repositoryURL: ReleaseFeed.repositoryURL(forAtom: file))
     }
 
     /// GitHub's "latest release" object, or a bare object with just a tag.
@@ -238,6 +306,87 @@ public struct ReleaseFeed {
             info.assets.append(ReleaseAsset(name: name, url: url, size: size, digest: digest))
         }
         return .success(info)
+    }
+
+    /// `https://api.github.com/repos/<owner>/<repo>/releases/latest`
+    /// → `https://github.com/<owner>/<repo>/releases.atom`.
+    /// GitHub serves the Atom feed from its web front end, so it is not part of
+    /// the 60-requests-per-hour anonymous API budget.
+    public static func atomURL(for url: String) -> String? {
+        guard url.hasSuffix("/releases/latest"),
+              let range = url.range(of: "://api.github.com/repos/") else { return nil }
+        let slug = url[range.upperBound...].dropLast("/releases/latest".count)
+        guard !slug.isEmpty, slug.filter({ $0 == "/" }).count == 1 else { return nil }
+        return "https://github.com/" + slug + "/releases.atom"
+    }
+
+    /// The newest `<entry>` of a release Atom feed: tag from its link, publish
+    /// time from `<updated>`. Asset URLs are rebuilt from the repository and
+    /// the tag, because the feed does not list files.
+    public static func parseAtom(_ data: Data, repositoryURL: String) -> Result<ReleaseInfo, ReleaseFeedError> {
+        guard let text = String(data: data, encoding: .utf8), text.contains("<feed") else {
+            return .failure(.malformed("Atom 피드가 아닙니다"))
+        }
+        guard let entry = ReleaseFeed.firstElement("entry", in: text) else {
+            return .failure(.notFound)
+        }
+        // 엔트리의 링크는 self-closing 이라(<link rel="alternate" …/>) 속성에서
+        // 태그를 직접 뽑는다: https://github.com/<owner>/<repo>/releases/tag/v0.1.0
+        guard let marker = entry.range(of: "/releases/tag/") else {
+            return .failure(.malformed("릴리스 태그 링크가 없습니다"))
+        }
+        let rest = entry[marker.upperBound...]
+        let tagEnd = rest.firstIndex { $0 == "\"" || $0 == "<" } ?? rest.endIndex
+        let tag = String(rest[..<tagEnd])
+        guard !tag.isEmpty else { return .failure(.malformed("릴리스 태그가 비었습니다")) }
+        let pagePath = "/releases/tag/" + tag
+        var info = ReleaseInfo(tag: tag)
+        info.source = .atom
+        info.title = ReleaseFeed.plainText(ReleaseFeed.firstElement("title", in: entry) ?? tag)
+        let repoBase = repositoryURL.hasSuffix("/") ? String(repositoryURL.dropLast()) : repositoryURL
+        info.pageURL = repoBase + pagePath
+        info.publishedAt = ReleaseFeed.firstElement("updated", in: entry)
+            .flatMap { ReleaseFeed.dateFormatter.date(from: ReleaseFeed.plainText($0)) }
+
+        // 파일 목록이 없으니 자산 경로는 규칙으로 만든다: releases/download/<tag>/LaTeXSnip-<버전>.zip
+        var body = tag.hasPrefix("v") || tag.hasPrefix("V") ? String(tag.dropFirst()) : tag
+        if let dash = body.firstIndex(of: "-") { body = String(body[body.startIndex..<dash]) }
+        let base = repositoryURL.hasSuffix("/") ? String(repositoryURL.dropLast()) : repositoryURL
+        let download = base + "/releases/download/" + tag + "/LaTeXSnip-" + body + ".zip"
+        if let url = URL(string: download) {
+            info.assets = [ReleaseAsset(name: "LaTeXSnip-" + body + ".zip", url: url.absoluteString)]
+        }
+        return .success(info)
+    }
+
+    /// Inner text of the first `<name …>` element (attributes are skipped).
+    static func firstElement(_ name: String, in text: String) -> String? {
+        guard let open = text.range(of: "<" + name),
+              let tagEnd = text.range(of: ">", range: open.upperBound..<text.endIndex),
+              let close = text.range(of: "</" + name + ">", range: tagEnd.upperBound..<text.endIndex) else { return nil }
+        return String(text[tagEnd.upperBound..<close.lowerBound])
+    }
+
+    static func allElements(_ name: String, in text: String) -> [String] {
+        var found: [String] = []
+        var search = text.startIndex..<text.endIndex
+        while let open = text.range(of: "<" + name, range: search) {
+            if let close = text.range(of: "</" + name + ">", range: open.upperBound..<text.endIndex) {
+                found.append(String(text[open.upperBound..<close.lowerBound]))
+                search = close.upperBound..<text.endIndex
+            } else {
+                break
+            }
+        }
+        return found
+    }
+
+    static func plainText(_ text: String) -> String {
+        text.replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static let dateFormatter: ISO8601DateFormatter = {

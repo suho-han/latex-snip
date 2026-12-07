@@ -121,6 +121,120 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset), .upToDate)
     }
 
+    // MARK: - Atom 피드 대체 경로 (익명 API 한도 우회)
+
+    private static let atomSample = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-US">
+      <id>tag:github.com,2008:https://github.com/suho-han/latex-snip/releases</id>
+      <title>Release notes from latex-snip</title>
+      <updated>2026-12-07T10:48:30Z</updated>
+      <entry>
+        <id>tag:github.com,2008:Repository/1483376993/v0.1.0</id>
+        <updated>2026-12-07T10:48:37Z</updated>
+        <link rel="alternate" type="text/html" href="https://github.com/suho-han/latex-snip/releases/tag/v0.1.0"/>
+        <title>LaTeXSnip 0.1.0</title>
+      </entry>
+    </feed>
+    """
+
+    func testAtomFeedGivesTheTagTimeAndAssetPath() throws {
+        let data = Data(UpdaterTests.atomSample.utf8)
+        let info = try ReleaseFeed.parseAtom(data, repositoryURL: "https://github.com/suho-han/latex-snip").get()
+        XCTAssertEqual(info.tag, "v0.1.0")
+        XCTAssertEqual(info.source, .atom)
+        XCTAssertEqual(info.title, "LaTeXSnip 0.1.0")
+        XCTAssertEqual(info.installerAsset?.name, "LaTeXSnip-0.1.0.zip")
+        XCTAssertEqual(info.installerAsset?.url,
+                       "https://github.com/suho-han/latex-snip/releases/download/v0.1.0/LaTeXSnip-0.1.0.zip")
+        // 파일 목록이 없으므로 digest 는 비어 있고, 체크섬은 규칙으로 만든 .sha256 자산을 쓴다
+        XCTAssertEqual(info.installerAsset?.sha256, "")
+        let published = try XCTUnwrap(info.publishedAt)
+        XCTAssertEqual(published.timeIntervalSince1970, 1796640517, accuracy: 1)
+    }
+
+    func testAtomURLComesFromTheAPIURL() {
+        XCTAssertEqual(ReleaseFeed.atomURL(for: ReleaseFeed.defaultURL),
+                       "https://github.com/suho-han/latex-snip/releases.atom")
+        // GitHub API 주소가 아니면 대체 경로를 만들지 않는다(로컬 피드 등)
+        XCTAssertNil(ReleaseFeed.atomURL(for: "http://127.0.0.1:28471/latest.json"))
+        XCTAssertNil(ReleaseFeed.atomURL(for: "/tmp/latest.json"))
+    }
+
+    func testEmptyAtomFeedMeansNoRelease() {
+        let empty = Data("<feed xmlns=\"http://www.w3.org/2005/Atom\"></feed>".utf8)
+        guard case .failure(let error) = ReleaseFeed.parseAtom(empty, repositoryURL: "https://github.com/a/b") else {
+            return XCTFail("릴리스가 없는 피드는 notFound 여야 한다")
+        }
+        XCTAssertEqual(error, .notFound)
+    }
+
+    func testCheckFallsBackToTheAtomFeedWhenTheAPIWillNotAnswer() throws {
+        let root = try makeTempDirectory("atom-fallback")
+        let broken = root.appendingPathComponent("latest.json")
+        try Data("{\"message\":\"API rate limit exceeded\"}".utf8).write(to: broken)   // tag_name 없음
+        let atom = root.appendingPathComponent("releases.atom")
+        try Data(UpdaterTests.atomSample.utf8).write(to: atom)
+
+        let feed = ReleaseFeed(url: broken.path, atomURL: atom.path)
+        let report = Updater(feed: feed).check()
+        // 기준(설치본)은 테스트 프로세스의 Info.plist 라 version=0.1.0/dev 이고,
+        // 0.1.0 태그는 개발 빌드를 교체하지 않는다 — 그래도 피드는 Atom 으로 읽혔다.
+        XCTAssertEqual(report.feedSource, "atom")
+        XCTAssertEqual(report.latestTag, "v0.1.0")
+        XCTAssertEqual(report.assetName, "LaTeXSnip-0.1.0.zip")
+        // Atom 에는 digest 가 없으므로 체크섬은 함께 배포한 .sha256 파일에서 가져온다
+        // (여기서는 파일 피드라 자산 경로도 파일 경로로 만들어진다)
+        XCTAssertTrue(report.checksumURL.hasSuffix("/releases/download/v0.1.0/LaTeXSnip-0.1.0.zip.sha256"),
+                      report.checksumURL)
+    }
+
+    func testFallbackKeepsTheOriginalErrorWhenThereIsNoReleaseAtAll() throws {
+        let root = try makeTempDirectory("atom-empty")
+        let broken = root.appendingPathComponent("latest.json")
+        try Data("{".utf8).write(to: broken)
+        let empty = root.appendingPathComponent("releases.atom")
+        try Data("<feed xmlns=\"http://www.w3.org/2005/Atom\"></feed>".utf8).write(to: empty)
+
+        let report = Updater(feed: ReleaseFeed(url: broken.path, atomURL: empty.path)).check()
+        // 대체 경로도 답을 못 하면 원래 오류를 그대로 보고한다(무엇이 잘못됐는지 잃지 않는다)
+        XCTAssertTrue(report.summary.contains("릴리스 정보를 읽지 못했습니다"), report.summary)
+        XCTAssertEqual(report.feedSource, "")
+    }
+
+    func testChecksumFileIsParsedTheWayShasumWritesIt() {
+        let hex = String(repeating: "ab", count: 32)
+        XCTAssertEqual(ReleaseInstaller.parseChecksumFile(hex + "  dist/LaTeXSnip-0.1.0.zip\n"), hex)
+        XCTAssertEqual(ReleaseInstaller.parseChecksumFile(hex + "\n"), hex)
+        XCTAssertEqual(ReleaseInstaller.parseChecksumFile("찾을 수 없음\n"), "")
+    }
+
+    func testInstallerUsesThePublishedChecksumFileWhenTheAPIHasNoDigest() throws {
+        let root = try makeTempDirectory("checksum")
+        let zip = root.appendingPathComponent("LaTeXSnip-0.1.0.zip")
+        try Data("zip-bytes".utf8).write(to: zip)
+        let good = ReleaseInstaller.sha256(of: Data("zip-bytes".utf8))
+        let sum = root.appendingPathComponent("LaTeXSnip-0.1.0.zip.sha256")
+        try Data((good + "  dist/LaTeXSnip-0.1.0.zip\n").utf8).write(to: sum)
+        let installer = ReleaseInstaller(workRoot: root)
+
+        // 만들어 둔 zip 은 앱 번들이 아니라 풀 수 없으므로, 체크섬 통과 뒤 단계에서
+        // 실패한다. 중요한 것은 "체크섬 불일치"로 막히지 않는다는 점이다.
+        if case .failure(let failure) = installer.stage(assetURL: zip, expectedVersion: "0.1.0",
+                                                        expectedSHA256: "", checksumURL: sum) {
+            XCTAssertFalse(failure.message.contains("체크섬"), failure.message)
+        }
+        // 체크섬 파일 내용을 틀리게 바꾸면 다운로드 단계에서 막고, 임시물도 남기지 않는다
+        try Data(String(repeating: "0", count: 64).utf8).write(to: sum)
+        guard case .failure(let failure) = installer.stage(assetURL: zip, expectedVersion: "0.1.0",
+                                                           expectedSHA256: "", checksumURL: sum) else {
+            return XCTFail("체크섬이 다르면 실패해야 한다")
+        }
+        XCTAssertTrue(failure.message.contains("체크섬"), failure.message)
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        XCTAssertEqual(leftovers.filter { $0.hasPrefix("latexsnip-release-") }.count, 0)
+    }
+
     func testRateLimitedFeedSaysWhatHappened() {
         // 익명 API 한도(60/h)에 걸린 경우 — 무엇이 일어났는지 문장에 남긴다
         XCTAssertTrue(ReleaseFeedError.http(403).message.contains("익명 API 한도"))
