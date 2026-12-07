@@ -7,7 +7,9 @@ the known ground truth.
 """
 import os, re, subprocess, sys, json, time
 
-BIN = "/Users/suhohan/Projects/latex-snip/.build/out/Products/Release/LaTeXSnip"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+# 어디를 체크아웃해도 동작해야 한다: 저장소 안 상대 경로만 쓴다.
+BIN = os.environ.get("LATEXSNIP_BIN") or os.path.join(ROOT, ".build/out/Products/Release/LaTeXSnip")
 OUT = "/tmp/radbench"
 
 CASES = [
