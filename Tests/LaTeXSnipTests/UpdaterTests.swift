@@ -99,6 +99,55 @@ final class UpdaterTests: XCTestCase {
         }
     }
 
+    // MARK: - 같은 버전을 계속 다시 올리는 개발 방식
+
+    func testSameVersionWithALaterPublicationIsAnUpdate() {
+        let v = ReleaseVersion("0.1.0")
+        let asset = ReleaseAsset(name: "LaTeXSnip-0.1.0.zip", url: "https://example.com/a.zip")
+        let built = Date(timeIntervalSince1970: 1_800_000_000)
+        // 릴리스가 설치본 빌드보다 확실히 나중 → 새 빌드
+        XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset,
+                                           publishedAt: built.addingTimeInterval(600),
+                                           installedBuiltAt: built), .available)
+        // 설치본이 릴리스보다 나중(이미 그 릴리스로 만든 빌드) → 최신
+        XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset,
+                                           publishedAt: built,
+                                           installedBuiltAt: built.addingTimeInterval(600)), .upToDate)
+        // 분 단위 스탬프와 게시 시각의 여유(90초) 안쪽은 같은 빌드로 본다
+        XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset,
+                                           publishedAt: built.addingTimeInterval(30),
+                                           installedBuiltAt: built), .upToDate)
+        // 날짜를 모르면(피드에 published_at 없음) 내려받지 않는다
+        XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset), .upToDate)
+    }
+
+    func testRebuildIsReportedForUsers() {
+        var report = UpdateReport()
+        report.state = .available
+        report.currentVersion = "0.1.0"
+        report.currentTag = "v0.1.0"
+        report.latestVersion = "0.1.0"
+        report.latestTag = "v0.1.0"
+        report.assetName = "LaTeXSnip-0.1.0.zip"
+        report.assetURL = "https://example.com/LaTeXSnip-0.1.0.zip"
+        XCTAssertTrue(report.isRebuild)
+        XCTAssertTrue(report.userSummary.contains("같은 버전"), report.userSummary)
+        XCTAssertTrue(report.json().contains("\"isRebuild\": \"true\""), report.json())
+    }
+
+    func testBuildStampParsesTheBundleVersion() {
+        XCTAssertNotNil(Updater.parseBuildStamp("202612071908"))
+        XCTAssertNil(Updater.parseBuildStamp("2026-12-07"))
+        XCTAssertNil(Updater.parseBuildStamp(""))
+        let parsed = Updater.parseBuildStamp("202612071908")
+        let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: parsed!)
+        XCTAssertEqual(components.year, 2026)
+        XCTAssertEqual(components.month, 12)
+        XCTAssertEqual(components.day, 7)
+        XCTAssertEqual(components.hour, 19)
+        XCTAssertEqual(components.minute, 8)
+    }
+
     func testReportSpeaksToUsersAndMachines() {
         var report = UpdateReport()
         report.state = .available

@@ -81,15 +81,7 @@ public final class SettingsStore {
         static let history = "history"
         static let expandMargin = "expandMargin"
         static let radicalFix = "radicalFix"
-        static let verifyRead = "verifyRead"
-        static let recognizeScale = "recognizeScale"
-        static let tailFix = "tailFix"
-        static let nestFix = "nestFix"
-        static let fracFix = "fracFix"
         static let modelTimeout = "modelTimeout"
-        static let warmup = "warmup"
-        static let boldFix = "boldFix"
-        static let accentFix = "accentFix"
         static let hasOnboarded = "hasOnboarded"
         static let updateFeedURL = "updateFeedURL"
         static let updateChannel = "updateChannel"
@@ -115,6 +107,12 @@ public final class SettingsStore {
 
     public init(suite: String = SettingsStore.suiteName) {
         defaults = UserDefaults(suiteName: suite) ?? .standard
+        // 인식 동작은 더 이상 설정이 아니다: 예전에 저장된 on/off 값을 지운다
+        // (남겨 두면 나중에 그 키를 다시 읽는 코드가 조용히 되살린다).
+        for stale in ["verifyRead", "recognizeScale", "tailFix", "nestFix",
+                      "fracFix", "warmup", "boldFix", "accentFix"] {
+            defaults.removeObject(forKey: stale)
+        }
         defaults.register(defaults: [
             Key.backend: RecognizerBackend.defaultBackend.rawValue,
             Key.codexPath: SettingsStore.defaultCodexPath(),
@@ -195,33 +193,26 @@ public final class SettingsStore {
         set { defaults.set(newValue, forKey: Key.expandMargin) }
     }
 
+    // MARK: - 인식 동작 (사용자가 끄는 옵션이 아니다)
+    //
+    // 모든 보정은 측정으로 이득이 확인된 기본값이라 설정에 스위치를 두지 않는다.
+    // 벤치마크만 `Overrides`(CLI `--no-verify` 등)로 이 실행에서만 끌 수 있다.
+
     /// Reads the crop a second time (inverted) and reports when the two
-    /// disagree. Costs one extra model call; on by default because a silently
-    /// invented clause is worse than a slower snip.
-    public var verifyRead: Bool {
-        get { Overrides.verifyRead ?? (defaults.object(forKey: Key.verifyRead) as? Bool ?? true) }
-        set { defaults.set(newValue, forKey: Key.verifyRead) }
-    }
+    /// disagree. Costs one extra model call; a silently invented clause is worse
+    /// than a slower snip.
+    public var verifyRead: Bool { Overrides.verifyRead ?? true }
 
     /// Loads the on-device model right after launch so the first snip does not
     /// pay for it (measured 2.6 s cold vs 1.3 s warm).
-    public var warmupModel: Bool {
-        get { Overrides.warmup ?? (defaults.object(forKey: Key.warmup) as? Bool ?? true) }
-        set { defaults.set(newValue, forKey: Key.warmup) }
-    }
+    public var warmupModel: Bool { Overrides.warmup ?? true }
 
     /// Recover `\mathbf` the model dropped by measuring stroke thickness in the
-    /// picture (default on: measured 64 -> 78 of 100 reads on the bold corpus).
-    public var boldFix: Bool {
-        get { Overrides.bold ?? (defaults.object(forKey: Key.boldFix) as? Bool ?? true) }
-        set { defaults.set(newValue, forKey: Key.boldFix) }
-    }
+    /// picture (measured 64 -> 78 of 100 reads on the bold corpus).
+    public var boldFix: Bool { Overrides.bold ?? true }
 
-    /// Drop accent commands the picture does not show (default on).
-    public var accentFix: Bool {
-        get { Overrides.accent ?? (defaults.object(forKey: Key.accentFix) as? Bool ?? true) }
-        set { defaults.set(newValue, forKey: Key.accentFix) }
-    }
+    /// Drop accent commands the picture does not show.
+    public var accentFix: Bool { Overrides.accent ?? true }
 
     /// Set after the first-launch explanation has been shown once.
     public var hasOnboarded: Bool {
@@ -242,31 +233,19 @@ public final class SettingsStore {
 
     /// Rebuilds a nested fraction from the picture instead of trusting the
     /// whole-line reading, which invents a clause on this shape.
-    public var fracFix: Bool {
-        get { Overrides.fracFix ?? (defaults.object(forKey: Key.fracFix) as? Bool ?? true) }
-        set { defaults.set(newValue, forKey: Key.fracFix) }
-    }
+    public var fracFix: Bool { Overrides.fracFix ?? true }
 
     /// Re-reads the superscript block on its own to recover a flattened nesting.
-    public var nestFix: Bool {
-        get { Overrides.nestFix ?? (defaults.object(forKey: Key.nestFix) as? Bool ?? true) }
-        set { defaults.set(newValue, forKey: Key.nestFix) }
-    }
+    public var nestFix: Bool { Overrides.nestFix ?? true }
 
     /// Re-reads the tail of the line on its own and adopts its `^`/`_` markers
     /// when nothing else differs (see `ScriptTail`).
-    public var tailFix: Bool {
-        get { Overrides.tailFix ?? (defaults.object(forKey: Key.tailFix) as? Bool ?? true) }
-        set { defaults.set(newValue, forKey: Key.tailFix) }
-    }
+    public var tailFix: Bool { Overrides.tailFix ?? true }
 
     /// How much the crop is enlarged before it reaches the model. 2 is measured
     /// better on 10pt/200dpi PDF crops (33/40 -> 37/40), slides and dark mode;
     /// 1 is better on already crisp 300dpi renders (38/40 -> 35/40).
-    public var recognizeScale: Int {
-        get { Overrides.scale ?? (defaults.object(forKey: Key.recognizeScale) as? Int ?? 2) }
-        set { defaults.set(newValue, forKey: Key.recognizeScale) }
-    }
+    public var recognizeScale: Int { Overrides.scale ?? 2 }
 
     public var history: [String] {
         get { defaults.stringArray(forKey: Key.history) ?? [] }

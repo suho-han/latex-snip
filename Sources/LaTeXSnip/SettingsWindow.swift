@@ -104,20 +104,6 @@ final class SettingsViewController: NSViewController {
     private let apiKeyField = NSSecureTextField()
     private let promptArea = BrandTextArea(height: 128)
     private let recorder = BrandHotKeyRecorder()
-    private let verifyCheck = BrandSwitch(title: "두 번 읽어 교차 확인",
-                                          subtitle: "반전 이미지로 한 번 더 읽어 지어낸 내용을 잡습니다 (느려짐)")
-    private let scaleCheck = BrandSwitch(title: "읽기 전에 2배 확대",
-                                         subtitle: "작은 아래첨자와 굵은 글씨를 살립니다")
-    private let nestedCheck = BrandSwitch(title: "첨자·위첨자 재읽기",
-                                          subtitle: "d^{e^{f}}, T^{k^{l}} 같은 중첩을 복구합니다")
-    private let fracCheck = BrandSwitch(title: "중첩 분수는 그림에서 다시 조립",
-                                        subtitle: "분수 안의 분수를 원본 그림 기준으로 정리합니다")
-    private let boldCheck = BrandSwitch(title: "획 두께로 굵은 글씨 복구",
-                                        subtitle: "그림의 획 두께로 \\mathbf 을 되살립니다")
-    private let accentCheck = BrandSwitch(title: "그림에 없는 악센트 제거",
-                                          subtitle: "\\(\\dot 등) 모델이 덧붙인 악센트를 지웁니다")
-    private let warmupCheck = BrandSwitch(title: "시작할 때 모델 미리 데우기",
-                                          subtitle: "첫 캡처가 빨라집니다")
     private let statusLabel = NSTextField(labelWithString: "")
     private let updateFeedField = NSTextField()
     private let updateCheckCheck = BrandSwitch(title: "새 버전이 있는지 주기적으로 확인",
@@ -140,10 +126,9 @@ final class SettingsViewController: NSViewController {
     private var permissionButton: BrandButton?
     private var scrollView: NSScrollView?
     private var advancedVisible = false
-    /// Example strips under the recognition switches, keyed by behavior.
+    /// Example strips under the behavior headings, keyed by behavior.
     private var demoStrips: [String: BrandDemoStrip] = [:]
-    private var demoKeyForToggle: [ObjectIdentifier: String] = [:]
-    private var recognitionToggles: [BrandSwitch] = []
+    private var behaviorRows: [(key: String, title: String, subtitle: String)] = []
 
     override func loadView() {
         let panel = BrandPanelBackground(frame: NSRect(x: 0, y: 0,
@@ -163,7 +148,6 @@ final class SettingsViewController: NSViewController {
         Brand.enforceDark(view)
         buildUI()
         loadValues()
-        refreshDemoStrips()
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -258,33 +242,35 @@ final class SettingsViewController: NSViewController {
         return card
     }
 
-    /// A recognition switch plus its measured before/after example.
-    private func switchRow(_ toggle: BrandSwitch, key: String) -> NSView {
-        guard let demo = RecognitionDemo.demo(for: key) else { return toggle }
-        let strip = BrandDemoStrip(demo: demo)
-        strip.set(active: toggle.state == .on)
-        demoStrips[key] = strip
-        let stack = NSStackView(views: [toggle, strip])
+    /// A behavior that is always on, with the measured example of what it does.
+    /// There is no switch: these are the defaults the app ships with, and the
+    /// card shows the before/after so the change is visible without a control.
+    private func behaviorRow(key: String, title: String, subtitle: String) -> NSView {
+        let heading = NSTextField(labelWithString: title)
+        heading.font = Brand.Font.title(13)
+        heading.textColor = Brand.text
+        heading.translatesAutoresizingMaskIntoConstraints = false
+        let caption = NSTextField(labelWithString: subtitle)
+        caption.font = Brand.Font.caption(11)
+        caption.textColor = Brand.textFaint
+        caption.lineBreakMode = .byWordWrapping
+        caption.maximumNumberOfLines = 2
+        caption.preferredMaxLayoutWidth = 560
+        caption.translatesAutoresizingMaskIntoConstraints = false
+        var views: [NSView] = [heading, caption]
+        if let demo = RecognitionDemo.demo(for: key) {
+            let strip = BrandDemoStrip(demo: demo)
+            strip.set(active: true)
+            demoStrips[key] = strip
+            views.append(strip)
+        }
+        let stack = NSStackView(views: views)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 8
+        stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false
-        strip.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        for view in views { view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
         return stack
-    }
-
-    /// The strips are built before loadValues() sets the switch states, so the
-    /// highlight is snapped to the loaded values once everything exists.
-    private func refreshDemoStrips() {
-        for toggle in recognitionToggles {
-            guard let key = demoKeyForToggle[ObjectIdentifier(toggle)] else { continue }
-            demoStrips[key]?.set(active: toggle.state == .on)
-        }
-    }
-
-    @objc private func recognitionToggled(_ sender: BrandSwitch) {
-        guard let key = demoKeyForToggle[ObjectIdentifier(sender)] else { return }
-        demoStrips[key]?.set(active: sender.state == .on)
     }
 
     /// Demo harness hook: scrolls the switch's example strip into view.
@@ -300,13 +286,11 @@ final class SettingsViewController: NSViewController {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    /// Demo harness hook: --demo-settings --set scale=off
+    /// Demo harness hook: `--demo-settings --set scale=off` shows the card as it
+    /// looked *without* the behavior, which is how its screenshot is captured.
+    /// It does not change what the app does — nothing can turn these off.
     func setSwitch(key: String, on: Bool) {
-        guard let toggle = recognitionToggles.first(where: { demoKeyForToggle[ObjectIdentifier($0)] == key }) else {
-            return
-        }
-        toggle.state = on ? .on : .off
-        recognitionToggled(toggle)
+        demoStrips[key]?.set(active: on)
     }
 
     private func fieldBox(_ field: NSTextField, placeholder: String) -> BrandFieldBox {
@@ -389,20 +373,29 @@ final class SettingsViewController: NSViewController {
             recorderHint,
         ]
 
-        // 인식 동작 — 스위치마다 그 동작이 실제로 바꾼 결과를 나란히 보여준다.
-        let toggles: [(BrandSwitch, String)] = [
-            (verifyCheck, "verify"), (scaleCheck, "scale"), (nestedCheck, "nest"),
-            (fracCheck, "frac"), (boldCheck, "bold"), (accentCheck, "accent"),
-            (warmupCheck, "warmup"),
+        // 인식 동작 — 끄고 켜는 옵션이 아니라 늘 켜져 있는 기본값이다. 각 동작이
+        // 실제로 무엇을 바꾸는지 측정 예시로만 보여 준다.
+        behaviorRows = [
+            ("verify", "두 번 읽어 교차 확인",
+             "반전 이미지로 한 번 더 읽어 지어낸 내용을 잡습니다. 두 판독이 다르면 고르지 않고 알려 줍니다."),
+            ("scale", "읽기 전에 2배 확대",
+             "작은 아래첨자와 굵은 글씨를 살립니다."),
+            ("nest", "첨자·위첨자 재읽기",
+             "d^{e^{f}}, T^{k^{l}} 같은 중첩을 복구합니다."),
+            ("frac", "중첩 분수는 그림에서 다시 조립",
+             "분수 안의 분수를 원본 그림 기준으로 정리합니다."),
+            ("bold", "획 두께로 굵은 글씨 복구",
+             "그림의 획 두께를 재서 \\mathbf 을 되살립니다."),
+            ("accent", "그림에 없는 악센트 제거",
+             "모델이 덧붙인 \\(\\dot 등) 악센트를 지웁니다."),
+            ("warmup", "시작할 때 모델 미리 데우기",
+             "첫 캡처가 빨라집니다(2.4초 → 1.3초)."),
         ]
-        var switchRows: [NSView] = []
-        for (index, pair) in toggles.enumerated() {
+        let behaviorHint = BrandHintLabel("아래 동작은 모두 늘 켜져 있습니다 — 측정으로 이득이 확인된 기본값이라 끄는 스위치를 두지 않았습니다.")
+        var switchRows: [NSView] = [behaviorHint]
+        for (index, behavior) in behaviorRows.enumerated() {
             if index > 0 { switchRows.append(divider()) }
-            pair.0.target = self
-            pair.0.action = #selector(recognitionToggled(_:))
-            demoKeyForToggle[ObjectIdentifier(pair.0)] = pair.1
-            recognitionToggles.append(pair.0)
-            switchRows.append(switchRow(pair.0, key: pair.1))
+            switchRows.append(behaviorRow(key: behavior.key, title: behavior.title, subtitle: behavior.subtitle))
         }
 
         // 업데이트: 사용자에게 필요한 것만 (주기 확인, 간격, 지금 확인).
@@ -646,13 +639,6 @@ final class SettingsViewController: NSViewController {
         promptArea.string = settings.prompt
         recorder.keyCode = settings.hotKeyCode
         recorder.modifiers = settings.hotKeyModifiers
-        verifyCheck.state = settings.verifyRead ? .on : .off
-        scaleCheck.state = settings.recognizeScale > 1 ? .on : .off
-        nestedCheck.state = (settings.tailFix && settings.nestFix) ? .on : .off
-        fracCheck.state = settings.fracFix ? .on : .off
-        boldCheck.state = settings.boldFix ? .on : .off
-        accentCheck.state = settings.accentFix ? .on : .off
-        warmupCheck.state = settings.warmupModel ? .on : .off
         updateFeedField.placeholderString = ReleaseFeed.defaultURL
         updateFeedField.stringValue = settings.updateFeedURL == ReleaseFeed.defaultURL ? "" : settings.updateFeedURL
         updateIntervalPopup.selectItem(at: updateIntervals.firstIndex(of: settings.updateIntervalMinutes) ?? 3)
@@ -758,14 +744,6 @@ final class SettingsViewController: NSViewController {
         settings.prompt = promptArea.string
         settings.hotKeyCode = recorder.keyCode
         settings.hotKeyModifiers = recorder.modifiers
-        settings.verifyRead = verifyCheck.state == .on
-        settings.recognizeScale = scaleCheck.state == .on ? 2 : 1
-        settings.tailFix = nestedCheck.state == .on
-        settings.nestFix = nestedCheck.state == .on
-        settings.fracFix = fracCheck.state == .on
-        settings.boldFix = boldCheck.state == .on
-        settings.accentFix = accentCheck.state == .on
-        settings.warmupModel = warmupCheck.state == .on
         saveUpdateFields()
         NotificationCenter.default.post(name: .latexSnipHotKeyChanged, object: nil)
         Log.shared.write("settings saved: backend=\(settings.backend.rawValue) hotkey=\(HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers)) update-auto-check=\(settings.updateAutoCheck) update-auto-apply=\(settings.updateAutoApply) interval=\(settings.updateIntervalMinutes)m")
@@ -834,7 +812,6 @@ final class SettingsViewController: NSViewController {
         settings.updateAutoApply = false
         settings.updateIntervalMinutes = 360
         loadValues()
-        refreshDemoStrips()
         if settings === SettingsStore.shared { UpdateScheduler.shared.start() }
     }
 }

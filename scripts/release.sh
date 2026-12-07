@@ -42,17 +42,19 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   git status --short
   exit 3
 fi
-if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-  echo "태그 $TAG 이 이미 있습니다" >&2
-  exit 3
-fi
 CURRENT_VERSION="$(/usr/bin/sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/build-app.sh | head -1)"
+# 개발 중에는 버전을 올리지 않고 같은 번호의 릴리스를 다시 올린다(태그·릴리스 교체).
+REPLACE=0
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+  if [ "$CURRENT_VERSION" != "$VERSION" ]; then
+    echo "태그 $TAG 이 이미 있습니다 (지금 버전 $CURRENT_VERSION)" >&2
+    exit 3
+  fi
+  REPLACE=1
+  echo "  이미 $TAG 이 있습니다 — 같은 번호로 다시 올립니다(릴리스·태그 교체)"
+fi
 echo "  체크아웃: $(git rev-parse --short HEAD) ($BRANCH)"
 echo "  지금 버전: $CURRENT_VERSION → 릴리스 버전: $VERSION"
-if [ "$CURRENT_VERSION" = "$VERSION" ] && git rev-parse -q --verify "refs/tags/v$CURRENT_VERSION" >/dev/null; then
-  echo "이미 $CURRENT_VERSION 릴리스가 있습니다 — scripts/build-app.sh 의 VERSION 을 올린 커밋을 먼저 만드세요" >&2
-  exit 3
-fi
 if [ -n "$(git log --oneline "origin/main..HEAD" 2>/dev/null)" ]; then
   echo "  원격에 없는 커밋이 있습니다 — 릴리스 전에 push 하세요:"
   git log --oneline "origin/main..HEAD" | head -5
@@ -100,6 +102,20 @@ else
   echo "  $NOTES ($(wc -l < "$NOTES" | tr -d ' ') 줄)"
 fi
 
+step "기존 릴리스 정리"
+if [ "$REPLACE" = "1" ]; then
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "  (dry-run) gh release delete $TAG --yes --cleanup-tag=false"
+    echo "  (dry-run) git tag -d $TAG && git push origin :refs/tags/$TAG"
+  else
+    gh release delete "$TAG" --yes --cleanup-tag=false 2>/dev/null || true
+    /usr/bin/git tag -d "$TAG" >/dev/null 2>&1 || true
+    /usr/bin/git push origin ":refs/tags/$TAG" 2>/dev/null || true
+  fi
+else
+  echo "  (없음)"
+fi
+
 step "태그·푸시"
 run /usr/bin/git tag -a "$TAG" -m "LaTeXSnip $VERSION"
 run /usr/bin/git push origin main
@@ -117,4 +133,9 @@ gh release create "$TAG" "$ZIP" "$ZIP.sha256" \
   --notes-file "$NOTES"
 echo
 echo "릴리스 완료: $TAG (자산 $ZIP)"
-echo "설치: brew upgrade --cask latexsnip  또는  앱 메뉴 ▸ 업데이트 확인"
+if [ "$REPLACE" = "1" ]; then
+  echo "같은 번호를 다시 올렸습니다 — 설치본은 다음 확인(최대 6시간)에서 이 빌드로 갱신됩니다."
+  echo "바로 확인하려면 앱 메뉴 ▸ 업데이트 확인, 또는: LaTeXSnip --update-check"
+else
+  echo "설치: brew upgrade --cask latexsnip  또는  앱 메뉴 ▸ 업데이트 확인"
+fi

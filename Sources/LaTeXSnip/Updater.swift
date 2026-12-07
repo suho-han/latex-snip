@@ -26,8 +26,17 @@ public struct UpdateReport: Equatable {
     public var assetURL = ""
     public var assetName = ""
     public var pageURL = ""
+    public var latestPublishedAt: Date?
+    public var builtAt: Date?
     public var checkedAt: Date?
     public var detail = ""
+
+    /// 같은 버전 번호의 새 빌드(재배포)인가. 버전은 그대로 두고 릴리스만 다시
+    /// 올리는 개발 방식을 쓰므로, 이 경우는 시각으로 판단한다.
+    public var isRebuild: Bool {
+        guard case .available = state else { return false }
+        return !latestVersion.isEmpty && latestVersion == currentVersion
+    }
 
     public var canApply: Bool { state == .available }
 
@@ -38,6 +47,7 @@ public struct UpdateReport: Equatable {
         case .upToDate:
             return "최신 버전입니다 (" + currentVersion + ")"
         case .available:
+            if isRebuild { return "같은 버전(" + latestVersion + ")의 새 빌드가 있습니다" }
             let name = latestVersion.isEmpty ? "새 버전" : latestVersion
             return "새 버전 " + name + " 이 있습니다"
         case .development:
@@ -55,7 +65,14 @@ public struct UpdateReport: Equatable {
         case .upToDate:
             return "최신 릴리스입니다 (" + describe(currentVersion, currentTag) + ")"
         case .available:
-            return "새 릴리스 " + describe(latestVersion, latestTag) + " (설치본 " + describe(currentVersion, currentTag) + ")"
+            let head = isRebuild ? "새 빌드 " : "새 릴리스 "
+            var line = head + describe(latestVersion, latestTag) + " (설치본 " + describe(currentVersion, currentTag)
+            if let published = latestPublishedAt, let built = builtAt, isRebuild {
+                let formatter = DateFormatter()
+                formatter.dateFormat = "MM-dd HH:mm"
+                line += " · 릴리스 " + formatter.string(from: published) + " / 빌드 " + formatter.string(from: built)
+            }
+            return line + ")"
         case .development(let reason):
             return "적용 안 함: " + reason
         case .blocked(let reason):
@@ -87,6 +104,7 @@ public struct UpdateReport: Equatable {
             "latestVersion": latestVersion,
             "latestTag": latestTag,
             "asset": assetName,
+            "isRebuild": isRebuild ? "true" : "false",
             "assetURL": assetURL,
             "canApply": canApply ? "true" : "false",
             "detail": detail,
@@ -106,19 +124,33 @@ public struct UpdateReport: Equatable {
 /// The pure decision: which of the five states follows from the two versions.
 public enum UpdateMath {
 
+    /// 같은 번호를 다시 배포할 때의 판단 여유: 빌드 시각은 분 단위이고 릴리스
+    /// 게시는 그 뒤이므로, 90초 이상 늦게 게시된 릴리스만 "새 빌드"로 본다.
+    public static let republishGrace: TimeInterval = 90
+
     public static func classify(current: ReleaseVersion?,
                                 latest: ReleaseVersion?,
-                                asset: ReleaseAsset?) -> UpdateState {
+                                asset: ReleaseAsset?,
+                                publishedAt: Date? = nil,
+                                installedBuiltAt: Date? = nil) -> UpdateState {
         guard let current else {
             return .development("릴리스 빌드가 아닙니다 (개발 체크아웃에서 빌드)")
         }
         guard let latest else {
             return .failed("릴리스 버전을 읽지 못했습니다")
         }
-        if latest <= current { return .upToDate }
-        guard asset != nil else {
-            return .blocked("릴리스 " + latest.raw + " 에 설치 파일(zip)이 없습니다")
+        if latest > current {
+            guard asset != nil else {
+                return .blocked("릴리스 " + latest.raw + " 에 설치 파일(zip)이 없습니다")
+            }
+            return .available
         }
+        if latest < current { return .upToDate }
+        // 같은 버전: 버전 번호를 유지한 채 릴리스 자산만 다시 올리는 방식을 쓰므로
+        // 설치본의 빌드 시각과 릴리스 게시 시각을 비교한다.
+        guard let publishedAt, let installedBuiltAt else { return .upToDate }
+        guard publishedAt.timeIntervalSince(installedBuiltAt) > republishGrace else { return .upToDate }
+        guard asset != nil else { return .blocked("릴리스 " + latest.raw + " 에 설치 파일(zip)이 없습니다") }
         return .available
     }
 }
@@ -148,6 +180,22 @@ public final class Updater {
         Bundle.main.object(forInfoDictionaryKey: plistCommitKey) as? String ?? ""
     }
 
+    /// `CFBundleVersion` is the build stamp (`yyyyMMddHHmm`), which is what makes
+    /// "same version, newer build" detectable.
+    public static var installedBuild: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? ""
+    }
+
+    public static func parseBuildStamp(_ stamp: String) -> Date? {
+        let digits = stamp.trimmingCharacters(in: .whitespaces)
+        guard digits.count == 12, digits.allSatisfy({ $0.isNumber }) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyyMMddHHmm"
+        return formatter.date(from: digits)
+    }
+
     private let feed: ReleaseFeed
 
     public init(feed: ReleaseFeed = ReleaseFeed()) {
@@ -165,6 +213,7 @@ public final class Updater {
         report.currentVersion = Updater.installedVersion
         report.currentTag = Updater.installedTag
         report.isReleaseBuild = !report.currentTag.isEmpty
+        report.builtAt = Updater.parseBuildStamp(Updater.installedBuild)
         report.pageURL = ""
 
         let latest: ReleaseInfo
@@ -192,9 +241,12 @@ public final class Updater {
             return report
         }
 
+        report.latestPublishedAt = latest.publishedAt
         report.state = UpdateMath.classify(current: ReleaseVersion(report.currentTag),
                                            latest: latest.version,
-                                           asset: latest.installerAsset)
+                                           asset: latest.installerAsset,
+                                           publishedAt: latest.publishedAt,
+                                           installedBuiltAt: report.builtAt)
         return report
     }
 

@@ -132,7 +132,7 @@ public final class BrandDemoStrip: NSView {
     public static var ambientEnabled = true
 
     private let demo: RecognitionDemo
-    private let stateChip = NSTextField(labelWithString: "끔")
+    private let stateChip = NSTextField(labelWithString: "적용 안 함")
     private let noteLabel = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "클릭하면 다시 재생")
     private let inputPaper = NSView()
@@ -323,7 +323,7 @@ public final class BrandDemoStrip: NSView {
 
     private func applyChrome(isOn: Bool) {
         let state = isOn ? demo.on : demo.off
-        stateChip.stringValue = isOn ? "켬" : "끔"
+        stateChip.stringValue = isOn ? "적용" : "적용 안 함"
         stateChip.textColor = isOn ? Brand.accentInk : Brand.textMuted
         stateChip.layer?.backgroundColor = (isOn ? Brand.accent : Brand.strokeStrong).cgColor
         outputMark.stringValue = isOn ? "\u{2713}" : "\u{2715}"
