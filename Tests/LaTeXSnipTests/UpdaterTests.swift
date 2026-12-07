@@ -121,6 +121,13 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(UpdateMath.classify(current: v, latest: v, asset: asset), .upToDate)
     }
 
+    func testRateLimitedFeedSaysWhatHappened() {
+        // 익명 API 한도(60/h)에 걸린 경우 — 무엇이 일어났는지 문장에 남긴다
+        XCTAssertTrue(ReleaseFeedError.http(403).message.contains("익명 API 한도"))
+        XCTAssertTrue(ReleaseFeedError.http(429).message.contains("익명 API 한도"))
+        XCTAssertEqual(ReleaseFeedError.http(500).message, "릴리스 서버 응답 500")
+    }
+
     func testDigestDecidesWhenTheSameVersionIsRepublished() {
         let v = ReleaseVersion("0.1.0")
         let asset = ReleaseAsset(name: "LaTeXSnip-0.1.0.zip", url: "https://example.com/a.zip",

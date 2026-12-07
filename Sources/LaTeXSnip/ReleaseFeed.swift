@@ -139,6 +139,10 @@ public enum ReleaseFeedError: Error, Equatable {
         switch self {
         case .notFound:
             return "릴리스가 없거나 저장소가 비공개입니다"
+        case .http(let code) where code == 403 || code == 429:
+            // GitHub's anonymous API allows 60 requests an hour per address;
+            // a burst of checks (or a shared address) hits the wall.
+            return "릴리스 서버가 잠시 막았습니다 (HTTP \(code), 익명 API 한도) — 곧 다시 시도합니다"
         case .http(let code):
             return "릴리스 서버 응답 \(code)"
         case .transport(let text):
