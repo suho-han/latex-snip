@@ -321,9 +321,12 @@ public final class BrandDemoStrip: NSView {
         applyChrome(isOn: isOn)
     }
 
+    /// The card compares two readings of the same picture — with the behaviour
+    /// (what the app does now) and without it — so the two states are labelled
+    /// by the reading, not by a switch that no longer exists.
     private func applyChrome(isOn: Bool) {
         let state = isOn ? demo.on : demo.off
-        stateChip.stringValue = isOn ? "적용" : "적용 안 함"
+        stateChip.stringValue = isOn ? "지금" : "빼면"
         stateChip.textColor = isOn ? Brand.accentInk : Brand.textMuted
         stateChip.layer?.backgroundColor = (isOn ? Brand.accent : Brand.strokeStrong).cgColor
         outputMark.stringValue = isOn ? "\u{2713}" : "\u{2715}"
