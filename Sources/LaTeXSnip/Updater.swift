@@ -105,6 +105,8 @@ public struct UpdateReport: Equatable {
             "latestTag": latestTag,
             "asset": assetName,
             "isRebuild": isRebuild ? "true" : "false",
+            "published": latestPublishedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
+            "builtAt": builtAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
             "assetURL": assetURL,
             "canApply": canApply ? "true" : "false",
             "detail": detail,
