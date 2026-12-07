@@ -49,8 +49,8 @@ fi
 CURRENT_VERSION="$(/usr/bin/sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/build-app.sh | head -1)"
 echo "  체크아웃: $(git rev-parse --short HEAD) ($BRANCH)"
 echo "  지금 버전: $CURRENT_VERSION → 릴리스 버전: $VERSION"
-if [ "$CURRENT_VERSION" = "$VERSION" ]; then
-  echo "버전이 그대로입니다 — scripts/build-app.sh 의 VERSION 을 올린 커밋을 먼저 만드세요" >&2
+if [ "$CURRENT_VERSION" = "$VERSION" ] && git rev-parse -q --verify "refs/tags/v$CURRENT_VERSION" >/dev/null; then
+  echo "이미 $CURRENT_VERSION 릴리스가 있습니다 — scripts/build-app.sh 의 VERSION 을 올린 커밋을 먼저 만드세요" >&2
   exit 3
 fi
 if [ -n "$(git log --oneline "origin/main..HEAD" 2>/dev/null)" ]; then
@@ -59,9 +59,13 @@ if [ -n "$(git log --oneline "origin/main..HEAD" 2>/dev/null)" ]; then
 fi
 
 step "버전 고정: $VERSION"
-run /usr/bin/sed -i '' "s/^VERSION=\".*\"$/VERSION=\"$VERSION\"/" scripts/build-app.sh
-run /usr/bin/git -c commit.gpgsign=false add scripts/build-app.sh
-run /usr/bin/git -c commit.gpgsign=false commit -m "release: $VERSION"
+if [ "$CURRENT_VERSION" = "$VERSION" ]; then
+  echo "  이미 $VERSION 이라 버전 커밋은 건너뜁니다 (첫 릴리스)"
+else
+  run /usr/bin/sed -i '' "s/^VERSION=\".*\"$/VERSION=\"$VERSION\"/" scripts/build-app.sh
+  run /usr/bin/git -c commit.gpgsign=false add scripts/build-app.sh
+  run /usr/bin/git -c commit.gpgsign=false commit -m "release: $VERSION"
+fi
 
 step "빌드·서명"
 if [ "$DRY_RUN" = "1" ]; then
