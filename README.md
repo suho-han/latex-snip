@@ -28,13 +28,15 @@ Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다
 
 `build-app.sh` 는 키체인의 Apple Development 인증서로 서명하고, 없으면 ad-hoc(`codesign -s -`)으로 떨어집니다. 공증은 하지 않습니다.
 
-### B. zip 배포
+### B. 공개 릴리스에서 받기
 
-`dist/LaTeXSnip-0.1.0.zip` 을 받은 사람은:
+https://github.com/suho-han/latex-snip/releases/latest 에서 `LaTeXSnip-<버전>.zip` 을 받은 뒤:
 
     unzip LaTeXSnip-0.1.0.zip -d /Applications
     xattr -dr com.apple.quarantine /Applications/LaTeXSnip.app
     open /Applications/LaTeXSnip.app
+
+릴리스에서 설치한 앱은 **자동으로 새 릴리스를 따라간다**(위 "릴리스와 자동 업데이트"). 체크아웃에서 직접 빌드한 앱은 릴리스 빌드가 아니므로 자동 업데이트 대신 `./scripts/install.sh` 로 직접 재설치한다.
 
 ### C. Homebrew cask (권장: 지인 배포)
 
