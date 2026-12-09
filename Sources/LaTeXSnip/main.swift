@@ -195,6 +195,15 @@ if let uprightPath = value(for: "--upright-stats", in: arguments) {
     exit(0)
 }
 
+if let boldPath = value(for: "--bold-stats", in: arguments) {
+    guard let image = NSImage(contentsOfFile: boldPath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        printErr("이미지를 열 수 없습니다: \(boldPath)")
+        exit(2)
+    }
+    printOut(BoldWrap.report(latex: value(for: "--latex", in: arguments) ?? "", around: image))
+    exit(0)
+}
+
 if arguments.contains("--show-alt") {
     SettingsStore.Overrides.showAlternative = true
 }

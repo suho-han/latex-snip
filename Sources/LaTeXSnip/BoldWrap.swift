@@ -237,6 +237,89 @@ public enum BoldWrap {
     }
 
     /// Bold flags per main-band glyph, left to right.
+    /// Alignment between the reading's symbols and the picture's letters, for
+    /// `--bold-stats`: which glyph is supposed to carry which letter, and how
+    /// wide each glyph is compared with the median letter.
+    public static func report(latex: String, around image: CGImage) -> String {
+        let glyphs = BoldInk.glyphs(in: image)
+        let band = BoldInk.letterBand(glyphs)
+        let flags = BoldInk.boldFlags(glyphs).filter { glyph in band.contains { $0.minX == glyph.glyph.minX } }
+        let symbols = symbols(in: latex)
+        let widths = band.map { $0.width }.sorted()
+        let median = widths.isEmpty ? 0 : widths[widths.count / 2]
+        var lines = ["symbols: \(symbols.count)  band glyphs: \(band.count)  median width: \(median)"]
+        for (index, flag) in flags.enumerated() {
+            let glyph = flag.glyph
+            let slots = median > 0 ? Double(glyph.width) / Double(median) : 0
+            let symbol = index < symbols.count ? symbols[index].text : "?"
+            lines.append(String(format: "  #%d x=%d w=%d slots=%.2f bold=%@ symbol=%@",
+                                index, glyph.minX, glyph.width, slots,
+                                flag.bold ? "Y" : "n", symbol))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Two bold letters that touch in the picture arrive as **one** ink
+    /// component, so the one-glyph-one-symbol rule cannot place the second one
+    /// and the letter keeps losing its `\mathbf`: reads of the style corpus came
+    /// back as `\operatorname{softmax}(\mathbf{W} h)` instead of
+    /// `(\mathbf{W}\mathbf{h})` in 1 of 5 and 2 of 5 runs.
+    ///
+    /// The component count is the answer. When the picture shows one bold run
+    /// with more components than the reading has bold symbols, that difference is
+    /// how many letters the run covers beyond the ones already marked: bold that
+    /// many plain single letters that follow the bold symbol. Nothing is added
+    /// unless the run is one contiguous block (gap ≤ 3 px) and every letter to
+    /// extend is wrappable — the same "never guess" rule as the rest of the file.
+    static func extendMergedRun(latex: String, around image: CGImage) -> String? {
+        let glyphs = BoldInk.glyphs(in: image)
+        let band = Set(BoldInk.letterBand(glyphs).map { $0.minX })
+        let boldGlyphs = BoldInk.boldFlags(glyphs)
+            .filter { $0.bold && band.contains($0.glyph.minX) }
+            .map { $0.glyph }
+            .sorted { $0.minX < $1.minX }
+        guard boldGlyphs.count >= 2 else { return nil }
+
+        var runs: [[BoldInk.Glyph]] = []
+        for glyph in boldGlyphs {
+            if var current = runs.last, let tail = current.last, glyph.minX - (tail.maxX + 1) <= 3 {
+                current.append(glyph)
+                runs[runs.count - 1] = current
+            } else {
+                runs.append([glyph])
+            }
+        }
+        // 한 덩어리일 때만: 여러 덩어리는 아래의 1:1 대응이 맡는다
+        guard runs.count == 1, let run = runs.first else { return nil }
+
+        let symbols = symbols(in: latex)
+        let marked = symbols.filter { $0.bold }
+        guard !marked.isEmpty, marked.count < run.count,
+              let lastBold = symbols.lastIndex(where: { $0.bold }) else { return nil }
+        let extras = run.count - marked.count
+
+        let characters = Array(latex)
+        var pieces: [(range: Range<String.Index>, letter: String)] = []
+        var index = lastBold + 1
+        while pieces.count < extras, index < symbols.count {
+            let symbol = symbols[index]
+            guard !symbol.styled, symbol.text.count == 1, let offsets = symbol.range, offsets.count == 1,
+                  let scalar = symbol.text.unicodeScalars.first, scalar.isASCII,
+                  CharacterSet.letters.contains(scalar) else { return nil }
+            let start = latex.index(latex.startIndex, offsetBy: offsets.lowerBound)
+            let end = latex.index(latex.startIndex, offsetBy: offsets.upperBound)
+            pieces.append((start..<end, String(characters[offsets.lowerBound..<offsets.upperBound])))
+            index += 1
+        }
+        guard pieces.count == extras else { return nil }
+
+        var result = latex
+        for piece in pieces.reversed() {
+            result.replaceSubrange(piece.range, with: "\\mathbf{" + piece.letter + "}")
+        }
+        return result
+    }
+
     static func wrap(latex: String, around image: CGImage) -> String {
         let glyphs = BoldInk.glyphs(in: image)
         let band = BoldInk.letterBand(glyphs)
@@ -251,8 +334,12 @@ public enum BoldWrap {
         let symbols = symbols(in: latex)
         // one glyph per symbol, or nothing: a mismatch means the picture and the
         // reading disagree about the formula, and guessing which glyph carries
-        // which letter is how wrong bold gets added.
-        guard symbols.count == flags.count else { return latex }
+        // which letter is how wrong bold gets added. The one exception is a
+        // single run of touching bold components, where the count itself says
+        // how many letters the run holds.
+        guard symbols.count == flags.count else {
+            return extendMergedRun(latex: latex, around: image) ?? latex
+        }
 
         var pieces: [(range: Range<String.Index>, letter: String)] = []
         let all = Array(latex)

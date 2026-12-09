@@ -155,6 +155,19 @@ def expand_style_groups(latex: str) -> str:
     return latex
 
 
+def collapse_nested_bold(latex: str) -> str:
+    r"""`\mathbf{\boldsymbol{\beta}}` and `\boldsymbol{\beta}` are the same.
+
+    The model sometimes wraps a bold symbol in a second bold command (2 of 10
+    reads on `bold-accent`). Both mean "bold", so the extra layer is noise, not a
+    different letter — grading it as a miss cost a correct reading.
+    """
+    for _ in range(2):
+        latex = re.sub(r"\\mathbf\{\\boldsymbol\{([^{}]*)\}\}", r"\\boldsymbol{\1}", latex)
+        latex = re.sub(r"\\boldsymbol\{\\mathbf\{([^{}]*)\}\}", r"\\boldsymbol{\1}", latex)
+    return latex
+
+
 def strip_redundant_wrapper(latex: str) -> str:
     r"""`{\frac{a}{b}}` is `\frac{a}{b}`: a brace that wraps the whole formula
     and carries no style command of its own adds nothing."""
@@ -184,7 +197,7 @@ def strip_redundant_wrapper(latex: str) -> str:
 
 def atoms(latex: str, keep_spacing: bool = False) -> list[str]:
     """Commands and single characters; braces, \\left/\\right and spacing dropped."""
-    latex = strip_redundant_wrapper(expand_style_groups(canonical(latex)))
+    latex = collapse_nested_bold(strip_redundant_wrapper(expand_style_groups(canonical(latex))))
     out, i = [], 0
     while i < len(latex):
         ch = latex[i]
