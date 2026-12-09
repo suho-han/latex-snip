@@ -74,6 +74,20 @@ final class MiniLatexTests: XCTestCase {
         XCTAssertEqual(parsed.root, .style(.roman, .glyphs("max")))
     }
 
+    /// 미리보기가 직립/이탤릭을 구분하지 못하면 `dy`와 `\mathrm{d}y`가 같은 그림이
+    /// 된다 — 실제 TeX는 이탤릭 변수와 직립 함수 이름을 다르게 조판한다.
+    func testRendererDistinguishesItalicFromUpright() throws {
+        // 글자 하나를 그려 잉크의 기울기로 확인한다: 이탤릭 d는 기둥이 기울고,
+        // \mathrm{d}는 곧게 선다 (그림 자체가 증거).
+        let italic = try XCTUnwrap(MiniLatexRenderer.render(#"d"#, baseSize: 44, maxWidth: 400).image)
+        let upright = try XCTUnwrap(MiniLatexRenderer.render(#"\mathrm{d}"#, baseSize: 44, maxWidth: 400).image)
+        let italicLean = try XCTUnwrap(BoldInk.glyphs(in: italic).max { $0.height < $1.height }).lean
+        let uprightLean = try XCTUnwrap(BoldInk.glyphs(in: upright).max { $0.height < $1.height }).lean
+        // lean의 부호는 방향, 크기가 기울기다 (직립 d도 그릇 모양 때문에 0.2 남짓)
+        XCTAssertGreaterThan(abs(italicLean), abs(uprightLean) + 0.05,
+                             "이탤릭 d(기울기 \(italicLean))가 \\mathrm{d}(\(uprightLean))보다 기울어야 한다")
+    }
+
     func testRendererProducesImage() {
         let output = MiniLatexRenderer.render("\\frac{\\pi^{2}}{6}", baseSize: 28, maxWidth: 600, scale: 2)
         let image = try? XCTUnwrap(output.image)

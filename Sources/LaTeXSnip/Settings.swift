@@ -35,7 +35,17 @@ public enum RecognizerBackend: String, CaseIterable {
 
 /// UserDefaults-backed configuration shared by the app and the CLI modes.
 public final class SettingsStore {
-    public static let shared = SettingsStore()
+    /// `swift test` links XCTest, and anything it reached through `.shared` used
+    /// to read — and reset keys in — the real preferences of whoever ran the
+    /// tests. A separate suite keeps the developer's own settings out of it.
+    public static var isRunningTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil
+    }
+
+    public static let testSuiteName = "LaTeXSnip.settings.tests"
+
+    public static let shared = SettingsStore(suite: isRunningTests ? testSuiteName : suiteName)
 
     /// Per-run overrides used by the CLI: they must never touch the saved
     /// settings of the running app.
@@ -106,11 +116,15 @@ public final class SettingsStore {
     public static let defaultPrompt = "You are a math OCR engine. Transcribe the formula in the image into a single LaTeX expression. Output ONLY the LaTeX, with no code fences, no dollar signs and no explanation."
 
     private let defaults: UserDefaults
+    /// Which defaults suite this store reads — the real one in the app, a test
+    /// suite while `swift test` runs.
+    public let suite: String
     private let historyLimit = 8
 
     public static let suiteName = "LaTeXSnip.settings"
 
     public init(suite: String = SettingsStore.suiteName) {
+        self.suite = suite
         defaults = UserDefaults(suiteName: suite) ?? .standard
         // 인식 동작은 더 이상 설정이 아니다: 예전에 저장된 on/off 값을 지운다
         // (남겨 두면 나중에 그 키를 다시 읽는 코드가 조용히 되살린다).

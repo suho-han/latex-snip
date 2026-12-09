@@ -6,6 +6,9 @@ public final class Log {
     public static let shared = Log()
 
     private let url: URL
+    /// The app's own log (`~/Library/Logs`); a logger pointed at another
+    /// directory is a test fixture and always writes.
+    private let isAppLog: Bool
     private let queue = DispatchQueue(label: "latexsnip.log")
     private let formatter: DateFormatter
 
@@ -17,6 +20,7 @@ public final class Log {
     }
 
     init(directory: URL? = nil) {
+        isAppLog = directory == nil
         let base = directory ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -43,6 +47,12 @@ public final class Log {
     }
 
     public func write(_ message: String) {
+        // A test run is not a snip: it must not append to the log that the app
+        // explains itself with (`LATEXSNIP_LOG=1` opts back in for debugging).
+        if isAppLog, SettingsStore.isRunningTests,
+           ProcessInfo.processInfo.environment["LATEXSNIP_LOG"] == nil {
+            return
+        }
         let line = "[" + formatter.string(from: Date()) + "] " + message + "\n"
         queue.sync {
             rotateIfNeeded()

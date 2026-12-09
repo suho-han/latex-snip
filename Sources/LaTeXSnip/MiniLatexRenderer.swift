@@ -60,6 +60,10 @@ public enum MiniLatexRenderer {
 
     struct TextStyle: Equatable {
         var bold = false
+        /// Math variables are italic, `\mathrm`/`\operatorname`/`\text` are not.
+        /// Until now every letter came out upright, so a preview could not show
+        /// the difference a read makes between `dy` and `\mathrm{d}y`.
+        var italic = true
         var script = false
         /// \mathbb — mapped to the double-struck Unicode block at draw time.
         var blackboard = false
@@ -84,13 +88,28 @@ public enum MiniLatexRenderer {
         return "TimesNewRomanPSMT"
     }()
 
-    static func font(size: CGFloat) -> CTFont {
-        CTFontCreateWithName(mathFontName as CFString, size, nil)
+    /// The same family's italic face. STIX Two Math carries no italic letters
+    /// (its Mathematical Alphanumeric block is not populated), so italic text
+    /// comes from STIX Two Text Italic — one family, so the letters still match.
+    static let italicFontName: String = {
+        let url = URL(fileURLWithPath: "/System/Library/Fonts/Supplemental/STIXTwoText-Italic.ttf")
+        if FileManager.default.fileExists(atPath: url.path) {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            let probe = CTFontCreateWithName("STIXTwoText-Italic" as CFString, 12, nil)
+            if (CTFontCopyPostScriptName(probe) as String) == "STIXTwoText-Italic" {
+                return "STIXTwoText-Italic"
+            }
+        }
+        return "TimesNewRomanPS-ItalicMT"
+    }()
+
+    static func font(size: CGFloat, italic: Bool = false) -> CTFont {
+        CTFontCreateWithName((italic ? italicFontName : mathFontName) as CFString, size, nil)
     }
 
     static func attributed(_ text: String, size: CGFloat, color: CGColor, style: TextStyle = .plain) -> NSAttributedString {
         var attributes: [NSAttributedString.Key: Any] = [
-            kCTFontAttributeName as NSAttributedString.Key: font(size: size),
+            kCTFontAttributeName as NSAttributedString.Key: font(size: size, italic: style.italic),
             kCTForegroundColorAttributeName as NSAttributedString.Key: color,
         ]
         if style.bold {
@@ -273,15 +292,22 @@ public enum MiniLatexRenderer {
             switch kind {
             case .bold:
                 inner.bold = true
+                inner.italic = false
+            case .boldItalic:
+                inner.bold = true
+                inner.italic = true
             case .script:
                 inner.script = true
+                inner.italic = false
             case .roman:
                 inner.script = false
+                inner.italic = false
             case .italic:
-                break
+                inner.italic = true
             case .blackboard:
                 inner.blackboard = true
                 inner.script = false
+                inner.italic = false
             }
             return layout(body, size: size, style: inner)
 

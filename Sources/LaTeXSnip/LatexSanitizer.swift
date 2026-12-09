@@ -19,11 +19,94 @@ public enum LatexSanitizer {
         text = stripQuotes(text)
         text = collapseWhitespace(text)
         text = compactUprightLabels(text)
+        text = normalizeBold(text)
         text = compactMathSpacing(text)
         text = collapseDuplicateAccents(text)
         text = text.trimmingCharacters(in: CharacterSet(charactersIn: "$").union(.whitespacesAndNewlines))
 
         return text
+    }
+
+    /// `\mathbf{\beta}` does not make a beta bold in most math fonts — `\mathbf`
+    /// switches to an upright text font that has no Greek, so the letter stays
+    /// as it was (or turns upright). `\boldsymbol` is what bolds a Greek letter,
+    /// and that is what the picture shows: the model wrote `\mathbf{\beta}` in
+    /// 2 of 10 reads of `\hat{\mathbf{y}} = \mathbf{X}\boldsymbol{\beta}`.
+    ///
+    /// Only Greek commands are rewritten, and only when `\mathbf` wraps nothing
+    /// else — an ASCII letter inside keeps `\mathbf`.
+    public static func boldGreekWithBoldsymbol(_ text: String) -> String {
+        let greek: Set<String> = ["alpha", "beta", "gamma", "delta", "epsilon", "varepsilon",
+                                  "zeta", "eta", "theta", "vartheta", "iota", "kappa",
+                                  "lambda", "mu", "nu", "xi", "pi", "varpi", "rho", "varrho",
+                                  "sigma", "varsigma", "tau", "upsilon", "phi", "varphi",
+                                  "chi", "psi", "omega", "Gamma", "Delta", "Theta", "Lambda",
+                                  "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega"]
+        var result = text
+        var searchStart = result.startIndex
+        while let range = result.range(of: "\\mathbf{", range: searchStart..<result.endIndex) {
+            guard let close = matchingBrace(result, from: result.index(before: range.upperBound)) else { break }
+            let inner = String(result[range.upperBound..<close])
+            var names: [String] = []
+            var cursor = inner.startIndex
+            var onlyGreek = !inner.isEmpty
+            while cursor < inner.endIndex {
+                if inner[cursor] == "\\" {
+                    var end = inner.index(after: cursor)
+                    while end < inner.endIndex, inner[end].isLetter { end = inner.index(after: end) }
+                    let name = String(inner[inner.index(after: cursor)..<end])
+                    guard greek.contains(name) else { onlyGreek = false; break }
+                    names.append(name)
+                    cursor = end
+                } else {
+                    onlyGreek = false
+                    break
+                }
+            }
+            if onlyGreek, !names.isEmpty {
+                let wrapped = "\\boldsymbol{" + inner + "}"
+                result.replaceSubrange(range.lowerBound..<result.index(after: close), with: wrapped)
+                searchStart = result.index(range.lowerBound, offsetBy: wrapped.count)
+            } else {
+                searchStart = result.index(after: close)
+            }
+        }
+        return result
+    }
+
+    /// A second bold command adds nothing: `\mathbf{\boldsymbol{\beta}}`,
+    /// `\mathbf{\mathbf{y}}` and `\mathbf{\dot{\boldsymbol \beta}}` all say
+    /// "bold" twice. The model wrote one of these in 3 of 15 reads of
+    /// `bold-accent`, once through an accent. Dropping the outer layer keeps
+    /// every letter bold and makes the clipboard match what people write.
+    ///
+    /// The outer `\mathbf` only goes when the inner piece already carries the
+    /// bold — a bold `a` next to a bold `\beta` (`\mathbf{a\boldsymbol\beta}`)
+    /// keeps its `\mathbf`, because there the outer command bolds `a`.
+    public static func collapseNestedBold(_ text: String) -> String {
+        // `\boldsymbol \beta` without braces first: the model writes both forms,
+        // and the nested rule below matches the brace form.
+        let bare = try! NSRegularExpression(pattern: #"\\(boldsymbol|bm)\s+\\([A-Za-z]+)"#)
+        let bold = try! NSRegularExpression(pattern: #"\\mathbf\{\s*\\(boldsymbol|bm|mathbf)\s*\{([^{}]*)\}\s*\}"#)
+        let accented = try! NSRegularExpression(pattern: #"\\mathbf\{\s*(\\(?:hat|dot|bar|tilde|vec|ddot)\s*\{\s*\\(?:boldsymbol|bm)\s*\{[^{}]*\}\s*\})\s*\}"#)
+        func replace(_ pattern: NSRegularExpression, _ template: String, in text: String) -> String {
+            pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                             withTemplate: template)
+        }
+        var result = replace(bare, #"\\$1{\\$2}"#, in: text)
+        for _ in 0..<3 {
+            result = replace(bold, #"\\boldsymbol{$2}"#, in: result)
+            result = replace(accented, "$1", in: result)
+        }
+        return result
+    }
+
+    /// Everything the bold commands need: Greek letters become `\boldsymbol`,
+    /// a doubled bold layer is dropped. Cheap and idempotent, so the pipeline
+    /// can run it again after a stage removes an accent and leaves `\mathbf`
+    /// around a bare Greek letter.
+    public static func normalizeBold(_ text: String) -> String {
+        collapseNestedBold(boldGreekWithBoldsymbol(text))
     }
 
     /// The model spreads everything out (`\mathbf{P} _ { i } ^ { \{ p o s \} }`).
@@ -356,6 +439,20 @@ public enum LatexSanitizer {
     }
 
     /// Drops spaces that only separate two letters/digits, and trims the edges.
+    /// True when `text` ends with a control sequence (`\beta`, `\mathbf`): the
+    /// space after it is what ends the command name, so `\mathbf{\beta x}` must
+    /// not become `\mathbf{\betax}` (an unknown command).
+    static func endsWithControlSequence(_ text: String) -> Bool {
+        var index = text.endIndex
+        while index > text.startIndex {
+            let previous = text.index(before: index)
+            guard text[previous].isLetter else { break }
+            index = previous
+        }
+        guard index < text.endIndex, index > text.startIndex else { return false }
+        return text[text.index(before: index)] == "\\"
+    }
+
     private static func compactSpaces(_ inner: String) -> String {
         let characters = Array(inner)
         var output = ""
@@ -368,7 +465,8 @@ public enum LatexSanitizer {
                 let next = probe < characters.count ? characters[probe] : nil
                 if let previous, let next,
                    previous.isLetter || previous.isNumber,
-                   next.isLetter || next.isNumber {
+                   next.isLetter || next.isNumber,
+                   !endsWithControlSequence(output) {
                     continue
                 }
             }

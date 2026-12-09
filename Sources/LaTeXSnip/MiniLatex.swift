@@ -21,7 +21,10 @@ public indirect enum LatexNode: Equatable {
 }
 
 public enum LatexStyle: Equatable {
+    /// \mathbf: bold and upright, the way TeX sets a bold variable
     case bold
+    /// \boldsymbol / \bm: bold and italic, what a bold Greek letter needs
+    case boldItalic
     case roman
     case italic
     case script
@@ -346,8 +349,10 @@ public enum MiniLatex {
                     if peek() == "]" { index += 1 }
                 }
                 return .sqrt(parseArgument())
-            case "mathbf", "boldsymbol", "bm":
+            case "mathbf":
                 return .style(.bold, parseArgument())
+            case "boldsymbol", "bm":
+                return .style(.boldItalic, parseArgument())
             case "mathcal", "mathscr":
                 return .style(.script, parseArgument())
             case "mathbb", "mathbfit", "mathbbm":

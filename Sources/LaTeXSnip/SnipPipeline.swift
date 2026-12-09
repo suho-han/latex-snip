@@ -122,6 +122,13 @@ public enum SnipPipeline {
                 latex = repaired
             }
         }
+        // A stage that removes an accent can leave `\mathbf` around a bare Greek
+        // letter (`\mathbf{\dot{\theta}}` -> `\mathbf{\theta}`), which is not
+        // what bolds a Greek letter. Cheap, idempotent, done once at the end.
+        let normalized = LatexSanitizer.normalizeBold(latex)
+        if normalized != latex {
+            latex = normalized
+        }
         let crossCheck = try await secondOpinion(image: image, scale: scale,
                                                  first: latex, recognizer: recognizer)
         func finish(_ value: String, note: String?) -> Transcription {
