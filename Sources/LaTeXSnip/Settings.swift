@@ -63,6 +63,8 @@ public final class SettingsStore {
         public static var bold: Bool?
         /// CLI-only: force the accent check off (`--no-accent-fix`).
         public static var accent: Bool?
+        /// CLI-only: force the upright (`\mathrm`) repair off (`--no-upright-fix`).
+        public static var upright: Bool?
         /// CLI-only: point the release check at another feed (`--release-feed`).
         public static var updateFeedURL: String?
         /// CLI-only: `--update-apply` installs under this folder (`--install-dir`).
@@ -216,6 +218,10 @@ public final class SettingsStore {
 
     /// Drop accent commands the picture does not show.
     public var accentFix: Bool { Overrides.accent ?? true }
+
+    /// Put `\mathrm` back on a differential whose `d` stands upright in the
+    /// picture (measured: the model dropped it in 2 of 5 reads of `\frac{dy}{dx}`).
+    public var uprightFix: Bool { Overrides.upright ?? true }
 
     /// Set after the first-launch explanation has been shown once.
     public var hasOnboarded: Bool {

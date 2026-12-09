@@ -55,6 +55,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
   LaTeXSnip --backend <name>     applemodel | codex | openai (일회성 override, 기본은 온디바이스)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
+  LaTeXSnip --no-upright-fix   \\mathrm 복구 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
   LaTeXSnip --no-bold-fix      획 두께로 굵은 글씨 복구 끄기 (이 실행에만)
   LaTeXSnip --no-accent-fix    그림에 없는 악센트 제거 끄기 (이 실행에만)
@@ -65,6 +66,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --no-warmup        이 실행에서 모델 미리 데우기 끄기
   LaTeXSnip --show-alt         두 번째 읽기를 일치할 때도 출력 (진단용)
   LaTeXSnip --ink-stats <png>  글리프별 잉크 두께 진단 (굵기 판정용)
+  LaTeXSnip --upright-stats <png>  분수 분자·분모 글자의 기울기 진단 (\\mathrm 판정용)
   LaTeXSnip --simulate-snip <screen> --rect x,y,w,h   앱과 같은 파이프라인으로 캡처 흉내
   LaTeXSnip --compose-screen <formula.png> <out.png>  캡처 테스트용 화면 합성
   LaTeXSnip --demo-overlay <formula.png>             선택 오버레이 스모크 테스트
@@ -184,6 +186,15 @@ if let statsPath = value(for: "--ink-stats", in: arguments) {
     exit(0)
 }
 
+if let uprightPath = value(for: "--upright-stats", in: arguments) {
+    guard let image = NSImage(contentsOfFile: uprightPath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        printErr("이미지를 열 수 없습니다: \(uprightPath)")
+        exit(2)
+    }
+    printOut(UprightInk.report(image))
+    exit(0)
+}
+
 if arguments.contains("--show-alt") {
     SettingsStore.Overrides.showAlternative = true
 }
@@ -194,6 +205,10 @@ if arguments.contains("--no-accent-fix") {
 
 if arguments.contains("--no-bold-fix") {
     SettingsStore.Overrides.bold = false
+}
+
+if arguments.contains("--no-upright-fix") {
+    SettingsStore.Overrides.upright = false
 }
 
 if arguments.contains("--no-warmup") {

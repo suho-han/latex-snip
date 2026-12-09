@@ -36,6 +36,14 @@ public enum BoldInk {
         /// glyph is thick in both directions, and the percentile survives a
         /// curved italic stroke that has short horizontal runs.
         public let runP75: Double
+        /// Horizontal drift of the ink's centre line per row (dx/dy). Math
+        /// italics lean right (~+0.2); an upright letter, `\mathrm` or an
+        /// operator name, stands straight (~0). That is the only signal that
+        /// separates `d` from `d` in a picture.
+        public let lean: Double
+        /// Leftmost ink per row drifts the same way; a letter whose centre line
+        /// is symmetric (o, v) still has a slanted stem on one side.
+        public let edgeLean: Double
     }
 
     struct Ink {
@@ -197,10 +205,41 @@ public enum BoldInk {
             }
             let stroke = pixels > 0 ? 2 * sum / Double(pixels) : 0
             let thickFraction = pixels > 0 ? Double(thick) / Double(pixels) : 0
+            // 기울기: 행마다 잉크의 중심과 왼쪽 끝을 재서 직선을 맞춘다.
+            var rows: [(y: Double, centre: Double, left: Double)] = []
+            for y in minY...maxY {
+                var total = 0.0, leftmost = Double(maxX + 1)
+                var n = 0
+                for x in minX...maxX where labels[y * ink.width + x] == label {
+                    total += Double(x)
+                    leftmost = min(leftmost, Double(x))
+                    n += 1
+                }
+                if n > 0 { rows.append((Double(y), total / Double(n), leftmost)) }
+            }
+            var centreSlope = 0.0, edgeSlope = 0.0
+            if rows.count >= 4 {
+                let n = Double(rows.count)
+                let meanY = rows.reduce(0.0) { $0 + $1.y } / n
+                let meanC = rows.reduce(0.0) { $0 + $1.centre } / n
+                let meanL = rows.reduce(0.0) { $0 + $1.left } / n
+                var numC = 0.0, numL = 0.0, den = 0.0
+                for row in rows {
+                    let dy = row.y - meanY
+                    numC += dy * (row.centre - meanC)
+                    numL += dy * (row.left - meanL)
+                    den += dy * dy
+                }
+                if den > 0 {
+                    centreSlope = numC / den
+                    edgeSlope = numL / den
+                }
+            }
             found.append(Glyph(minX: minX, maxX: maxX, minY: minY, maxY: maxY,
                                ink: count, maxRun: widest, medianRun: median,
                                stroke: stroke, strokeMax: 2 * peak,
-                               thickFraction: thickFraction, runP75: p75))
+                               thickFraction: thickFraction, runP75: p75,
+                               lean: centreSlope, edgeLean: edgeSlope))
         }
         // left to right is the order the LaTeX is written in
         return found.sorted { $0.minX < $1.minX }
@@ -291,7 +330,9 @@ public enum BoldInk {
                          + "swMax=\(String(format: "%.1f", glyph.strokeMax)) "
                          + "p75=\(String(format: "%.1f", glyph.runP75)) "
                          + "thick=\(String(format: "%.2f", glyph.thickFraction)) "
-                         + "r=\(String(format: "%.2f", Double(glyph.runP75) / Double(max(1, medianHeight))))")
+                         + "r=\(String(format: "%.2f", Double(glyph.runP75) / Double(max(1, medianHeight)))) "
+                         + "lean=\(String(format: "%+.3f", glyph.lean)) "
+                         + "edge=\(String(format: "%+.3f", glyph.edgeLean))")
         }
         let flags = boldFlags(all)
         let flagged = flags.filter { $0.bold }.map { "x=\($0.glyph.minX)" }

@@ -115,6 +115,13 @@ public enum SnipPipeline {
                 latex = repaired
             }
         }
+        if SettingsStore.shared.uprightFix {
+            let repaired = UprightWrap.wrap(latex: latex, around: image)
+            if repaired != latex {
+                Log.shared.write("upright: the differential stands straight in the picture — added \\mathrm")
+                latex = repaired
+            }
+        }
         let crossCheck = try await secondOpinion(image: image, scale: scale,
                                                  first: latex, recognizer: recognizer)
         func finish(_ value: String, note: String?) -> Transcription {
