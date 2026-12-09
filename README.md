@@ -237,6 +237,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 - 수식 크롭 추출기: `xcrun swift scripts/extract-equations.swift <out-dir> <pdf>...`
   (200 DPI 래스터화 → Vision OCR 조각 검출 → 세로 병합 → 들여쓰기 기반 디스플레이 수식 판별. 앱 런타임이 아니라 예시 세트를 다시 만들 때만 쓰는 개발 스크립트입니다)
+- 미리보기는 **직립/이탤릭을 구분해서** 그립니다: 수식 변수는 이탤릭(STIX Two Text Italic, 수식 폰트와 같은 패밀리), `\mathrm`·`\operatorname`·`\text` 는 직립, `\mathit` 는 이탤릭, `\boldsymbol` 은 굵은 이탤릭, `\mathbf` 은 굵은 직립. 예전에는 모든 글자가 직립이라 `dy` 와 `\mathrm{d}y` 가 같은 그림이었고, 인식이 직립 표시를 잃어도 눈으로 확인할 수 없었습니다.
 - 미리보기 렌더러는 위 10개를 모두 `unknown` 경고 없이 그립니다(`\left...\right`는 내용 높이에 맞춰 확대). `\mathbb`(ℝ·ℕ·ℤ·ℂ)·`\ell`·`\prime`·`\varphi`·`\top`·`\circ`처럼 논문에서 흔한 기호도 지원하므로, 인식 결과가 빨간 오류 표시 없이 그려집니다.
 
 ## 인식 엔진
@@ -275,6 +276,7 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     LaTeXSnip --recognize f.png --frac-fix            # 중첩 분수 재조립 (기본 켜짐)
     LaTeXSnip --warmup --deadline 15                 # 콜드/웜 측정, 모델 데드라인
     LaTeXSnip --ink-stats f.png                      # 글리프별 획 두께 진단
+    LaTeXSnip --radical-stats f.png                  # 근호 막대 후보와 길이 진단
     LaTeXSnip --bold-debug f.png                     # 굵기 복구 판정 과정 출력
     LaTeXSnip --no-bold-fix --recognize f.png        # 굵기 복구 끄기
     LaTeXSnip --no-upright-fix --recognize f.png     # \mathrm 복구 끄기
@@ -329,6 +331,8 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     ./scripts/release.sh 0.2.0      # 릴리스 발행 (태그 + zip + gh release)
     LaTeXSnip --update-check        # 설치본과 최신 릴리스 비교
 
+`swift test` 는 앱의 실제 로그(`~/Library/Logs/LaTeXSnip.log`)와 실제 설정(`LaTeXSnip.settings`)을 건드리지 않습니다 — 테스트는 별도 기본값 스위트(`LaTeXSnip.settings.tests`)를 쓰고 `Log.shared` 는 XCTest 아래에서 조용합니다(디버깅이 필요하면 `LATEXSNIP_LOG=1`). 다른 디렉터리를 준 `Log(directory:)` 는 테스트 픽스처라 그대로 씁니다.
+
 ## 빈 영역은 모델에 보내지 않는다
 
 온디바이스 모델은 **아무것도 없는 흰 크롭에도 수식을 지어냅니다.** 실측:
@@ -362,7 +366,16 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 ## 여러 개의 근호
 
-근호가 2~4개면 막대를 왼쪽부터 `\sqrt` 순서에 짝지어 **각각 따로** 교정합니다(오른쪽부터 고쳐 인덱스가 밀리지 않게). 막대 수와 `\sqrt` 수가 다르면(중첩 근호 등) 짝을 알 수 없으므로 손대지 않고 경고만 남깁니다.
+근호가 2~4개면 막대를 왼쪽부터 `\sqrt` 순서에 짝지어 **각각 따로** 교정합니다(오른쪽부터 고쳐 인덱스가 밀리지 않게). 막대 수와 `\sqrt` 수가 다르면 짝을 알 수 없으므로 손대지 않고 경고만 남깁니다.
+
+짧은 근호도 이제 잡습니다. 200dpi 에서 `\sqrt{a}` 의 막대는 10~16px 인데 판정 하한이 18px 이어서, 한 글자 근호는 **탐지 자체가 안 돼** 교정이 한 번도 돌지 않았습니다(`\sqrt{a}+\sqrt{b}` 실측: 막대 0개). 하한을 9px 로 내리고 대신 판정 근거를 조였습니다 — 막대 왼쪽 끝 **바로 아래 3px 안에 대각선이 붙어 있을 것**(근호의 꼬리는 막대에 닿습니다. `\vec` 화살표는 머리가 막대 안쪽에 있어 닿지 않습니다). 같은 이유로 아래 평행선 판정도 "같은 x에서 시작하는가"를 보게 바꿔, 근호 **안의 분수선**을 등호로 오해하지 않습니다. 중첩 근호(`\sqrt{1+\sqrt{x}}`)는 안쪽 막대를 걸러 바깥 근호와 1:1 로 짝지으므로 더 이상 "근호가 여러 개" 경고가 뜨지 않습니다.
+
+| 판정 실측 (실제 TeX 렌더) | 결과 |
+|---|---|
+| `\sqrt{a}` `\sqrt{a}+\sqrt{b}` `\sqrt{x}`+`\sqrt{y}` `\sqrt{1+\sqrt{x}}` | 막대를 모두 찾음 → 교정 동작, 5/5 정답 |
+| `\bar{x}` `\overline{ab}` `a-b` `a=b` `\frac{a}{b}` `\vec{v}` `x\to y` `\hat{y}` `\tilde{a}` `\ddot{x}` `\sum` | 막대 0개 (오탐 없음) |
+
+`\sqrt{\overline{a}}` 처럼 근호 안에 겹친 `\overline` 은 지웁니다 — 막대는 근호가 이미 그립니다(`\frac{\sqrt{a}}{b}` 5/5 회차 모두 `\sqrt{\overline{a}}` 로 읽혔고, 지운 뒤 5/5 정답).
 
 ## 실패 유형 실측 (`scripts/formula-benchmark.py`)
 
@@ -437,6 +450,12 @@ TeX로 렌더한 수식 40개(근호·분수·연산자·악센트·스크립트
 
 오탐(굵지 않은 수식에 `\mathbf` 이 생김): **일반 수식 38케이스 × 2회 = 0건**. 회귀 게이트도 formula 40/40 유지.
 
+### 그리스 문자와 겹친 굵기
+
+`\mathbf{\beta}` 는 대부분의 수식 폰트에서 베타를 굵게 만들지 않습니다(`\mathbf` 은 그리스 문자가 없는 직립 텍스트 폰트로 바꿉니다). 그림이 굵은 베타를 보여 준다면 정답은 `\boldsymbol{\beta}` 이고, 모델은 `bold-accent` 10회 중 2회를 `\mathbf{\beta}` 로 썼습니다. 그래서 **`\mathbf` 안이 그리스 명령뿐이면 `\boldsymbol` 으로 바꾸고**, 겹친 굵기(`\mathbf{\boldsymbol{\beta}}`, `\mathbf{\mathbf{y}}`, 악센트를 낀 `\mathbf{\dot{\boldsymbol\beta}}`)는 바깥 층을 벗깁니다(15회 중 3회). 악센트를 지우는 단계가 `\mathbf` 만 남기는 경우가 있어 파이프라인 끝에서 한 번 더 정리합니다.
+
+`\mathbf{a\boldsymbol\beta}` 처럼 바깥 `\mathbf` 이 실제로 `a` 를 굵게 하는 경우는 그대로 둡니다.
+
 ### 대소문자를 그림 높이로 판정
 
 `\sum_{i} \mathbf{x}_{i}\mathbf{x}_{i}` 를 10번 읽으면 10번 모두 두 번째 글자를 **대문자 `\mathbf{X}`** 로 읽습니다 — 그림은 소문자입니다. 굵기는 이미 맞으므로 획 두께로는 고칠 수 없습니다.
@@ -466,6 +485,15 @@ TeX로 렌더한 수식 40개(근호·분수·연산자·악센트·스크립트
 - 남은 실패는 굵기와 무관합니다: `bold-accent` 에서 모델이 `\beta` 를 `\theta` 로 읽는 경우(7/10), `roman-diff` 에서 `\mathrm` 이 빠지는 경우(8/10)
 - 기호 개수와 글리프 개수가 다른 수식(괄호·연산자가 섞인 긴 줄)은 **의도적으로 손대지 않습니다** — 잘못 짚느니 놔둡니다
 - 측정 도구도 함께 고쳤습니다: `\mathbf{Wh}` 와 `\mathbf{W}\mathbf{h}` 를 같은 것으로 보도록 채점기를 정규화했습니다(이 수정만으로 기준선이 56 → 64로 바뀌었고, 이후 전/후 비교는 같은 채점기로 했습니다)
+
+## 아직 안 되는 것 (측정 근거)
+
+| 실패 | 실측 | 왜 지금은 못 고치나 |
+|---|---|---|
+| 3단 중첩 아래첨자 `p_{i_{j_{k}}}` | 5회 중 0회 정답(`p_{i j_{k}}` 2/3, `p_{i j k}` 1/3) | 모델이 3단 중첩을 못 읽습니다. 확대 2·4·6·8배에서 오히려 더 평평해지고(`p_{i j k}`, `P_{i j k}`), 프롬프트에 중첩 규칙을 넣어도 같았습니다. 그림 쪽 성분을 재 보면 67×46px 크롭에서 글자 높이가 8~12px 이라 기하 판정(바닥선 계단)이 평평한 `p_{i j k}`(밑에 j 꼬리 때문에 계단처럼 보임)와 구분되지 않습니다 — 추측해서 중첩을 넣으면 `T_{ij}` 같은 흔한 다중 지수가 깨집니다. |
+| `\mathcal{C}` | 2/5 (`f(x) \in \mathcal{C}`), 1/5 (`\mathcal{C} = \{…\}`) | 모델이 `C` 로 스타일을 버리거나 `\mathbb{C}` 로 바꿔 씁니다. 필기체 획과 double-struck 획을 잉크 지표(두께·기울기)로 가르는 근거를 찾지 못했습니다. |
+| 근호 안의 분수 `\sqrt{\frac{a}{b}}` | 막대 0개 → 교정 없음(그래도 인식은 정답) | 분수 분자가 막대 바로 아래에 붙어 "막대 밑의 큰 연산자" 판정에 걸립니다. 그 판정을 풀면 `\overline{\sum}` 같은 오탐이 생깁니다. 교정이 없을 뿐 결과는 맞습니다. |
+| `\boldsymbol{\beta}` 의 글자 동일성 | bold-accent 5회 중 1회 β→θ | 스타일 문제가 아니라 글자 오독입니다(정규화·굵기 보정을 다 거친 뒤에도 남음). |
 
 ## 한 번의 캡처가 지나는 순서
 

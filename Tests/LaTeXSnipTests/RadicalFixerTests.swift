@@ -95,9 +95,11 @@ final class RadicalDetectorTests: XCTestCase {
         context.setFillColor(CGColor(gray: 0, alpha: 1))
         // bar (CG origin is bottom-left, so y=60 is near the top)
         context.fill(CGRect(x: 60, y: 60, width: 90, height: 2))
-        // radical hook: diagonal from below-left up to the bar's left end
+        // radical hook: a diagonal that joins the bar's left end, the way TeX
+        // draws it (the detector requires that join to tell a root from a `\vec`
+        // arrow, whose head sits inside the bar's own x range)
         for step in 0..<18 {
-            context.fill(CGRect(x: 46 + CGFloat(step) * 0.8, y: 60 - CGFloat(step), width: 2, height: 2))
+            context.fill(CGRect(x: 60 - CGFloat(step) * 0.8, y: 60 - CGFloat(step), width: 2, height: 2))
         }
         // radicand glyph runs below the bar
         for run in [(64, 10), (80, 12), (98, 9), (112, 14)] {

@@ -19,7 +19,25 @@ public struct RadicalBar: Equatable {
 public enum RadicalDetector {
 
     static let darkThreshold: UInt8 = 140
-    static let minimumLength = 18
+    /// A root over a single letter (`\sqrt{a}`) draws a bar only ~10 px long at
+    /// 200 dpi, and the 18 px floor made every such root invisible — the fix
+    /// simply never ran (measured: `\sqrt{a} + \sqrt{b}` found no bar at all).
+    /// The guards below are what reject a minus sign and an equals sign, not the
+    /// length: neither has the hook that the radical's diagonal leaves below the
+    /// left end of the bar.
+    static let minimumLength = 9
+
+    /// `\sqrt{1+\sqrt{x}}` draws two bars, but the reading has one outer root
+    /// (`sqrtSpans` does not descend into a root either). Dropping the bars that
+    /// sit inside another one keeps the pairing one-to-one and stops a correct
+    /// formula from getting a "several roots" note.
+    public static func outerBars(_ bars: [RadicalBar]) -> [RadicalBar] {
+        bars.filter { bar in
+            !bars.contains { other in
+                other != bar && other.x0 < bar.x0 && bar.x1 <= other.x1 + 2
+            }
+        }
+    }
 
     public static func bars(in image: CGImage) -> [RadicalBar] {
         guard let pixels = grayscale(of: image) else { return [] }
@@ -90,25 +108,40 @@ public enum RadicalDetector {
                 }
                 guard aboveRows <= 1 else { continue }
 
-                // no twin stroke just below: that is "=" and friends
+                // no twin stroke just below, aligned with this one: that is "="
+                // and friends. A fraction bar *inside* the root is narrower and
+                // indented past the radical's tail, so it must not count —
+                // otherwise `\sqrt{\frac{a}{b}}` looked like an equals sign.
                 var parallel = false
                 if yEnd + 1 <= height - 1 {
-                    for row in (yEnd + 1)...min(height - 1, yEnd + 4)
-                    where darkCount(row: row, fromX: run.x0, toX: run.x1) > run.length / 2 {
-                        parallel = true
-                        break
+                    for row in (yEnd + 1)...min(height - 1, yEnd + 4) {
+                        if rows[row].contains(where: { abs($0.x0 - run.x0) <= 3 && $0.length >= run.length / 2 }) {
+                            parallel = true
+                            break
+                        }
                     }
                 }
                 guard !parallel else { continue }
 
-                // the radical's diagonal continues down-left of the bar
+                // the radical's diagonal continues down-left of the bar — left of
+                // the bar's own start, which is what tells it from the shaft of a
+                // `\vec` arrow (its head sits inside the bar's x range)
                 var hook = 0
                 if y + 1 <= height - 1 {
                     for row in (y + 1)...min(height - 1, y + 20) {
-                        hook += darkCount(row: row, fromX: run.x0 - 9, toX: run.x0 + 1)
+                        hook += darkCount(row: row, fromX: run.x0 - 9, toX: run.x0 - 2)
                     }
                 }
                 guard hook >= 3 else { continue }
+                // …and it has to *join* the bar: ink immediately below-left of
+                // the start, not a letter that happens to sit below the line
+                var joins = 0
+                if y + 1 <= height - 1 {
+                    for row in (y + 1)...min(height - 1, y + 4) {
+                        joins += darkCount(row: row, fromX: run.x0 - 3, toX: run.x0 - 1)
+                    }
+                }
+                guard joins >= 2 else { continue }
 
                 // a solid shape right under the bar is a big operator, not a radicand
                 var nearCover = 0

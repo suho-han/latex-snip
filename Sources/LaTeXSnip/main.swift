@@ -186,6 +186,17 @@ if let statsPath = value(for: "--ink-stats", in: arguments) {
     exit(0)
 }
 
+if let radicalPath = value(for: "--radical-stats", in: arguments) {
+    guard let image = NSImage(contentsOfFile: radicalPath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        printErr("이미지를 열 수 없습니다: \(radicalPath)")
+        exit(2)
+    }
+    let bars = RadicalDetector.bars(in: image)
+    let summary = bars.map { "x\($0.x0)...\($0.x1) y\($0.y0) len\($0.length)" }.joined(separator: " | ")
+    printOut("bars=\(bars.count) \(summary)")
+    exit(0)
+}
+
 if let uprightPath = value(for: "--upright-stats", in: arguments) {
     guard let image = NSImage(contentsOfFile: uprightPath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
         printErr("이미지를 열 수 없습니다: \(uprightPath)")

@@ -19,6 +19,7 @@ public enum LatexSanitizer {
         text = stripQuotes(text)
         text = collapseWhitespace(text)
         text = compactUprightLabels(text)
+        text = stripRadicandBar(text)
         text = normalizeBold(text)
         text = compactMathSpacing(text)
         text = collapseDuplicateAccents(text)
@@ -72,6 +73,16 @@ public enum LatexSanitizer {
             }
         }
         return result
+    }
+
+    /// `\sqrt{\overline{a}}` draws one bar, not two: the radical already has
+    /// one. The model wrote this in 5 of 5 reads of `\frac{\sqrt{a}}{b}` — the
+    /// bar of a small root looks like an overline once the radical's tail is out
+    /// of context — and the extra `\overline` then renders as a second line.
+    public static func stripRadicandBar(_ text: String) -> String {
+        let pattern = try! NSRegularExpression(pattern: #"\\sqrt\s*\{\s*\\overline\s*\{([^{}]*)\}\s*\}"#)
+        return pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                                withTemplate: #"\\sqrt{$1}"#)
     }
 
     /// A second bold command adds nothing: `\mathbf{\boldsymbol{\beta}}`,

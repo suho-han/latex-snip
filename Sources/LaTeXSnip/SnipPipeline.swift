@@ -142,7 +142,7 @@ public enum SnipPipeline {
         guard latex.contains("\\sqrt") else {
             return finish(latex, note: nil)
         }
-        let bars = RadicalDetector.bars(in: image)
+        let bars = RadicalDetector.outerBars(RadicalDetector.bars(in: image))
         guard !bars.isEmpty else {
             Log.shared.write("radical: no bar found, skipping automatic fix")
             return finish(latex, note: nil)
