@@ -8,6 +8,7 @@ atom, so a fix can be measured instead of eyeballed.
 
 Usage: python3 scripts/script-benchmark.py [--bin <path>]
 """
+from __future__ import annotations
 import importlib.util
 import json
 import os

@@ -9,6 +9,7 @@ read, including cases where it must not fire at all (a sqrt over a fraction).
 
 Usage: python3 scripts/frac-benchmark.py [--compare]
 """
+from __future__ import annotations
 import importlib.util
 import json
 import os

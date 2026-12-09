@@ -14,6 +14,7 @@ Usage:
   python3 scripts/style-benchmark.py --scale 2       # upscale the crop first
   python3 scripts/style-benchmark.py --prompt-file p # run with a prompt override
 """
+from __future__ import annotations
 import importlib.util
 import json
 import os

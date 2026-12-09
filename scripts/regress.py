@@ -2,7 +2,8 @@
 """Regression gate for LaTeXSnip.
 
 Runs a fixed corpus through the *installed* app and fails when accuracy drops
-below the thresholds measured at the last accepted state. Every improvement so
+below the thresholds measured at the last accepted state. Groups: formula, frac,
+script, and style (`\\mathbf` / `\\mathrm` / `\\mathcal` survival). Every improvement so
 far (2x read, cross-check, tail re-read, superscript repair, nested-fraction
 rebuild) was measured by hand once; this script is what keeps them measured.
 
@@ -12,6 +13,7 @@ rebuild) was measured by hand once; this script is what keeps them measured.
 The corpus is rendered once into .build/regress (git-ignored) and reused, so a
 run is ~80 model calls (~2 minutes) instead of a full render as well.
 """
+from __future__ import annotations
 import argparse
 import importlib.util
 import json
@@ -46,10 +48,14 @@ def groups():
     formula = load("formula-benchmark")
     frac = load("frac-benchmark")
     script = load("script-benchmark")
+    style = load("style-benchmark")
     return [
         ("formula", formula, formula.CASES, lambda row: row[2]),
         ("frac", formula, [(n, "fraction", l) for n, l in frac.CASES], lambda row: row[2]),
         ("script", formula, [(n, "script", l) for n, l in script.CASES], lambda row: row[2]),
+        # `\\mathbf` / `\\mathrm` / `\\mathcal` cases: the model drops these often
+        # enough that a change can go unnoticed without a gate on them.
+        ("style", formula, [c for c in style.CASES if c[1] == "bold"], lambda row: row[2]),
     ]
 
 

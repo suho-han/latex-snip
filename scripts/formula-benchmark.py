@@ -13,6 +13,7 @@ Variants per formula:
 
 Usage: python3 scripts/formula-benchmark.py [--variants paper,dark] [--only <substr>]
 """
+from __future__ import annotations
 import json
 import os
 import re
@@ -213,6 +214,32 @@ def atoms(latex: str, keep_spacing: bool = False) -> list[str]:
             continue
         out.append(ch)
         i += 1
+    return normalize_scripts(out)
+
+
+def normalize_scripts(tokens: list[str]) -> list[str]:
+    """`x^{t}_{i}` and `x_{i}^{t}` are the same formula.
+
+    TeX lets the scripts be written in either order; the picture cannot tell
+    them apart. Grading used to call the flipped order a miss, which made
+    `mixed-bold` fail 5/5 on a correct reading (and made the gate spend its six
+    retries re-reading a case that was already right).
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i] not in "^_":
+            out.append(tokens[i])
+            i += 1
+            continue
+        pairs: list[tuple[str, str]] = []
+        while i + 1 < len(tokens) and tokens[i] in "^_":
+            pairs.append((tokens[i], tokens[i + 1]))
+            i += 2
+        # 같은 글자에 붙은 스크립트는 순서를 무시한다
+        for marker, value in sorted(pairs):
+            out.append(marker)
+            out.append(value)
     return out
 
 
