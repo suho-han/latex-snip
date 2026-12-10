@@ -157,6 +157,57 @@ public enum ImageTools {
         return segments.filter { $0.width >= 4 }
     }
 
+    /// How far the ink under the scripts steps down from the first script to the
+    /// last, in pixels, together with the height of the base glyph.
+    ///
+    /// `p_{i_{j_{k}}}` puts i, then j below it, then k below that, so the bottom
+    /// of the ink keeps descending (measured 22 -> 27 -> 32). A flat `p_{i j k}`
+    /// shares one baseline and its bottom comes back up after the descender of a
+    /// `j` (22 -> 27 -> 26). Reading the *last* bottom against the *first* one is
+    /// what separates the two without having to cut the ink into letters, which
+    /// the multi-stroke pieces of an italic `W` or `p` defeat.
+    public static func tailDescent(_ image: CGImage) -> (baseHeight: Int, descent: Int)? {
+        let width = image.width
+        let height = image.height
+        guard width > 8, height > 8 else { return nil }
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func dark(_ x: Int, _ y: Int) -> Bool {
+            x >= 0 && x < width && y >= 0 && y < height && pixels[y * width + x] < 140
+        }
+        var columnTop = [Int](repeating: height, count: width)
+        var columnBottom = [Int](repeating: -1, count: width)
+        var columnHeight = [Int](repeating: 0, count: width)
+        for x in 0..<width {
+            for y in 0..<height where dark(x, y) {
+                columnHeight[x] += 1
+                columnTop[x] = min(columnTop[x], y)
+                columnBottom[x] = max(columnBottom[x], y)
+            }
+        }
+        guard let tallest = columnHeight.max(), tallest > 0 else { return nil }
+        // the base glyph: the first run of columns as tall as its own height
+        guard let baseStart = (0..<width).first(where: { columnHeight[$0] >= tallest * 3 / 4 }) else { return nil }
+        var baseEnd = baseStart
+        while baseEnd + 1 < width, columnHeight[baseEnd + 1] >= tallest * 3 / 4 { baseEnd += 1 }
+        let baseHeight = columnTop[baseStart...baseEnd].map { _ in 0 }.count > 0
+            ? (0..<height).filter { y in (baseStart...baseEnd).contains { x in dark(x, y) } }.count
+            : 0
+        guard baseHeight > 0 else { return nil }
+        // per column bottom under the scripts, ignoring columns with no ink
+        let tail = (baseEnd + 1..<width).filter { columnBottom[$0] >= 0 }
+        guard tail.count >= 4 else { return nil }
+        let first = tail.prefix(2).map { columnBottom[$0] }.max() ?? 0
+        let last = tail.suffix(2).map { columnBottom[$0] }.max() ?? 0
+        return (baseHeight, last - first)
+    }
+
     /// The right-most block of ink that sits above the main text band: that is
     /// where a superscript (and anything nested inside it) lives.
     public static func superscriptRegion(_ image: CGImage) -> CGRect? {

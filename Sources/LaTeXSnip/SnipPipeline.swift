@@ -101,6 +101,10 @@ public enum SnipPipeline {
             latex = outcome.latex
             tailFlips = outcome.flips
         }
+        if SettingsStore.shared.tailFix, let staircase = ScriptTail.descendingStaircase(latex, around: image) {
+            latex = staircase
+            Log.shared.write("nest: the subscripts step down in the picture — nested them")
+        }
         if SettingsStore.shared.accentFix {
             let repaired = AccentInk.verify(latex: latex, around: image)
             if repaired != latex {

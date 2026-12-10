@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The model carries the script level of one part of a line into the next:
@@ -131,6 +132,99 @@ public enum ScriptTail {
             }
         }
         return ranges
+    }
+
+    /// A subscript group that ends the formula and holds nothing but single
+    /// letters — `p_{i j k}` or `p_{i j_{k}}`. The picture decides whether those
+    /// letters really step down (`p_{i_{j_{k}}}`) or share one baseline
+    /// (`p_{i j k}`), which is what `ImageTools.tailDescent` measures.
+    public struct Staircase {
+        public let range: Range<String.Index>
+        public let letters: [Character]
+        public let nested: String
+    }
+
+    public static func staircaseCandidates(_ latex: String) -> [Staircase] {
+        var found: [Staircase] = []
+        var index = latex.startIndex
+        while index < latex.endIndex {
+            guard latex[index] == "_" else {
+                index = latex.index(after: index)
+                continue
+            }
+            var cursor = latex.index(after: index)
+            while cursor < latex.endIndex, latex[cursor] == " " { cursor = latex.index(after: cursor) }
+            guard cursor < latex.endIndex, latex[cursor] == "{",
+                  let close = matchingBrace(latex, from: cursor) else {
+                index = latex.index(after: index)
+                continue
+            }
+            var after = latex.index(after: close)
+            while after < latex.endIndex, " }$".contains(latex[after]) { after = latex.index(after: after) }
+            let contentStart = latex.index(after: cursor)
+            let content = latex[contentStart..<close]
+            index = latex.index(after: close)
+            // only a group that closes the formula: past it there is nothing left
+            // whose ink the picture's tail would include
+            guard after == latex.endIndex else { continue }
+            var letters: [Character] = []
+            var valid = content.count <= 16
+            for character in content {
+                if character.isLetter, character.isASCII {
+                    letters.append(character)
+                } else if character == " " || character == "_" || character == "{" || character == "}" {
+                    continue
+                } else {
+                    valid = false
+                    break
+                }
+            }
+            guard valid, (2...4).contains(letters.count) else { continue }
+            let nested = nestedForm(letters)
+            guard content != Substring(nested) else { continue }
+            found.append(Staircase(range: contentStart..<close, letters: letters, nested: nested))
+        }
+        return found
+    }
+
+    /// Nests a trailing subscript group when the ink really steps down. The
+    /// model reads `p_{i_{j_{k}}}` as `p_{i j_{k}}` in 2 of 3 reads and as
+    /// `p_{i j k}` in the third, and refuses to nest at any scale or crop; the
+    /// picture is the only evidence left. It has to be clear-cut — a flat group
+    /// measures 2-5 px of descent, a nested one 8-12, against a floor of
+    /// max(6, 0.45 × base height) — because a wrong nesting wrecks the very
+    /// common `T_{ij}`.
+    public static func descendingStaircase(_ latex: String, around image: CGImage) -> String? {
+        guard let candidate = staircaseCandidates(latex).last else { return nil }
+        guard let ink = ImageTools.tailDescent(image) else { return nil }
+        let floor = max(6, Int(Double(ink.baseHeight) * 0.45))
+        guard ink.descent >= floor else { return nil }
+        var result = latex
+        result.replaceSubrange(candidate.range, with: candidate.nested)
+        return result
+    }
+
+    /// `[i, j, k]` -> `i_{j_{k}}`
+    static func nestedForm(_ letters: [Character]) -> String {
+        var result = String(letters.last ?? " ")
+        for letter in letters.dropLast().reversed() {
+            result = String(letter) + "_{" + result + "}"
+        }
+        return result
+    }
+
+    static func matchingBrace(_ latex: String, from open: String.Index) -> String.Index? {
+        var depth = 0
+        var index = open
+        while index < latex.endIndex {
+            if latex[index] == "{" { depth += 1 }
+            if latex[index] == "}" {
+                depth -= 1
+                if depth == 0 { return index }
+            }
+            index = latex.index(after: index)
+        }
+        return nil
     }
 
     /// Decides whether a region read may replace a flattened script group.
