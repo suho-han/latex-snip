@@ -18,6 +18,12 @@ public struct RadicalBar: Equatable {
 /// under the bar correctly when the rest of the line is removed.
 public enum RadicalDetector {
 
+    struct Run: Equatable {
+        let x0: Int
+        let x1: Int
+        var length: Int { x1 - x0 + 1 }
+    }
+
     static let darkThreshold: UInt8 = 140
     /// A root over a single letter (`\sqrt{a}`) draws a bar only ~10 px long at
     /// 200 dpi, and the 18 px floor made every such root invisible — the fix
@@ -39,6 +45,23 @@ public enum RadicalDetector {
         }
     }
 
+    /// A horizontal rule inside the bar's span, a fraction rule under a root.
+    /// Narrower than the bar and indented past its left end, which is what a
+    /// fraction inside a radical looks like; an operator like `\sum` has no rule.
+    static func hasInnerRule(rows: [[Run]], x0: Int, x1: Int, from: Int, height: Int) -> Bool {
+        guard from <= height - 1 else { return false }
+        let barLength = x1 - x0 + 1
+        for y in from..<height {
+            for run in rows[y] {
+                let length = run.x1 - run.x0 + 1
+                if run.x0 >= x0 + 2, run.x1 <= x1, length >= max(6, barLength / 2) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     public static func bars(in image: CGImage) -> [RadicalBar] {
         guard let pixels = grayscale(of: image) else { return [] }
         let width = image.width
@@ -57,8 +80,6 @@ public enum RadicalDetector {
             for x in lower...upper where isDark(x, row) { count += 1 }
             return count
         }
-
-        struct Run { let x0: Int; let x1: Int; var length: Int { x1 - x0 + 1 } }
 
         var rows: [[Run]] = []
         rows.reserveCapacity(height)
@@ -143,14 +164,20 @@ public enum RadicalDetector {
                 }
                 guard joins >= 2 else { continue }
 
-                // a solid shape right under the bar is a big operator, not a radicand
+                // a solid shape right under the bar is a big operator, not a
+                // radicand — unless the radicand is a fraction: then its own rule
+                // sits a few rows below, narrower and inside the bar's span, and
+                // the numerator is what touches the bar (`\sqrt{\frac{a}{b}}`
+                // measured 4 dark pixels against a limit of 2).
                 var nearCover = 0
                 if yEnd + 1 <= height - 1 {
                     for row in (yEnd + 1)...min(height - 1, yEnd + 3) {
                         nearCover = max(nearCover, darkCount(row: row, fromX: run.x0, toX: run.x1))
                     }
                 }
-                guard nearCover <= max(2, run.length / 8) else { continue }
+                let innerRule = nearCover > max(2, run.length / 8) && hasInnerRule(rows: rows, x0: run.x0, x1: run.x1,
+                                                                                 from: yEnd + 6, height: height)
+                guard nearCover <= max(2, run.length / 8) || innerRule else { continue }
 
                 // the radicand itself
                 var contentBelow = false

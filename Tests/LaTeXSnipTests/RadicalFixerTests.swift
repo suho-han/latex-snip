@@ -108,6 +108,53 @@ final class RadicalDetectorTests: XCTestCase {
         return context.makeImage()
     }
 
+    /// A root over a fraction: the numerator touches the bar, and the fraction's
+    /// own narrow rule sits below it. That pair is what tells it from an operator.
+    private func makeRootOverFractionImage() -> CGImage? {
+        let width = 220, height = 110
+        guard let context = CGContext(data: nil, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 60, y: 86, width: 90, height: 2))        // root bar
+        for step in 0..<18 {                                           // its tail, joined
+            context.fill(CGRect(x: 60 - CGFloat(step) * 0.8, y: 86 - CGFloat(step), width: 2, height: 2))
+        }
+        context.fill(CGRect(x: 76, y: 70, width: 58, height: 2))       // fraction rule, indented
+        context.fill(CGRect(x: 88, y: 76, width: 22, height: 12))      // numerator, touching
+        for run in [(78, 10), (94, 12), (112, 9)] as [(Int, Int)] {    // denominator
+            context.fill(CGRect(x: CGFloat(run.0), y: 50, width: CGFloat(run.1), height: 14))
+        }
+        return context.makeImage()
+    }
+
+    func testFindsTheBarOverAFraction() throws {
+        let image = try XCTUnwrap(makeRootOverFractionImage())
+        XCTAssertEqual(RadicalDetector.bars(in: image).count, 1)
+    }
+
+    func testIgnoresAnOverlineOverAnOperator() throws {
+        // 굵은 연산자(∑) 위의 가로선은 근호가 아니다 — 안쪽에 분수선도 없다
+        let width = 200, height = 100
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                              bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 50, y: 80, width: 100, height: 2))       // the rule
+        for step in 0..<18 {
+            context.fill(CGRect(x: 50 - CGFloat(step) * 0.8, y: 80 - CGFloat(step), width: 2, height: 2))
+        }
+        context.fill(CGRect(x: 52, y: 66, width: 96, height: 12))       // operator rail, wide
+        context.fill(CGRect(x: 70, y: 30, width: 60, height: 34))
+        let image = try XCTUnwrap(context.makeImage())
+        XCTAssertTrue(RadicalDetector.bars(in: image).isEmpty)
+    }
+
     /// Same bar, but with ink above it: a fraction rule looks like this.
     private func makeFractionImage() -> CGImage? {
         let width = 220, height = 90
