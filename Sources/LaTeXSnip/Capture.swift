@@ -210,6 +210,103 @@ public enum ImageTools {
 
     /// The first and last column that carry ink: a radical bar that spans them
     /// covers the whole formula, so the root is the formula.
+    /// One block per glyph, in reading order: columns of ink split where at least
+    /// `gap + 1` empty columns separate them. Each run carries the ink bounds of
+    /// its own columns, which is the box a glyph classifier needs.
+    public static func columnRuns(_ image: CGImage, gap: Int = 1, threshold: UInt8 = 140)
+        -> [(x0: Int, x1: Int, y0: Int, y1: Int)] {
+        guard let pixels = RadicalDetector.grayscale(of: image) else { return [] }
+        let width = image.width
+        let height = image.height
+        guard width > 2, height > 2 else { return [] }
+        var inked = [Bool](repeating: false, count: width)
+        for x in 0..<width {
+            for y in 0..<height where pixels[y * width + x] < threshold {
+                inked[x] = true
+                break
+            }
+        }
+        var runs: [(x0: Int, x1: Int, y0: Int, y1: Int)] = []
+        var index = 0
+        while index < width {
+            guard inked[index] else {
+                index += 1
+                continue
+            }
+            var last = index
+            var empty = 0
+            var probe = index + 1
+            while probe < width {
+                if inked[probe] {
+                    last = probe
+                    empty = 0
+                } else {
+                    empty += 1
+                    if empty > gap { break }
+                }
+                probe += 1
+            }
+            var top = height
+            var bottom = -1
+            for x in index...last {
+                for y in 0..<height where pixels[y * width + x] < threshold {
+                    top = min(top, y)
+                    bottom = max(bottom, y)
+                }
+            }
+            if bottom >= top {
+                runs.append((index, last, top, bottom))
+            }
+            index = last + 1
+        }
+        return runs
+    }
+
+    /// The glyph in `box` as a `grid`×`grid` ink-coverage grid, quantized to
+    /// 0·1·2 (2 bits). The glyph keeps its aspect ratio inside a centred square,
+    /// and every cell is the average ink of the pixels it covers, so a blurry or
+    /// rescaled capture lands in the same place as a crisp render.
+    public static func glyphCells(_ image: CGImage, box: (x0: Int, x1: Int, y0: Int, y1: Int),
+                                  grid: Int = GlyphStyle.grid) -> [UInt8]? {
+        guard let pixels = RadicalDetector.grayscale(of: image) else { return nil }
+        let width = image.width
+        let row0 = max(0, box.y0)
+        let row1 = min(image.height - 1, box.y1)
+        let col0 = max(0, box.x0)
+        let col1 = min(width - 1, box.x1)
+        guard row1 > row0, col1 > col0 else { return nil }
+        let glyphWidth = col1 - col0 + 1
+        let glyphHeight = row1 - row0 + 1
+        let side = max(glyphWidth, glyphHeight)
+        let offsetX = (side - glyphWidth) / 2
+        let offsetY = (side - glyphHeight) / 2
+        var cells = [UInt8](repeating: 0, count: grid * grid)
+        for cellY in 0..<grid {
+            let y0 = cellY * side / grid
+            let y1 = max(y0 + 1, (cellY + 1) * side / grid)
+            for cellX in 0..<grid {
+                let x0 = cellX * side / grid
+                let x1 = max(x0 + 1, (cellX + 1) * side / grid)
+                var sum = 0
+                var count = 0
+                for squareY in y0..<y1 {
+                    let row = squareY - offsetY + row0
+                    guard row >= row0, row <= row1 else { continue }
+                    for squareX in x0..<x1 {
+                        let column = squareX - offsetX + col0
+                        guard column >= col0, column <= col1 else { continue }
+                        sum += 255 - Int(pixels[row * width + column])
+                        count += 1
+                    }
+                }
+                guard count > 0 else { continue }
+                let coverage = Double(sum) / Double(count * 255)
+                cells[cellY * grid + cellX] = UInt8((coverage * 2).rounded())
+            }
+        }
+        return cells
+    }
+
     /// Contiguous blocks of inked columns below `belowRow` (gaps up to 2 px are
     /// bridged). The radical's own tail is one block to the left of the bar; a
     /// term standing beside the root is another one.

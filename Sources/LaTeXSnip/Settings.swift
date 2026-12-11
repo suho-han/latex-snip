@@ -75,6 +75,8 @@ public final class SettingsStore {
         public static var accent: Bool?
         /// CLI-only: force the upright (`\mathrm`) repair off (`--no-upright-fix`).
         public static var upright: Bool?
+        /// CLI-only: force the style (`\mathcal`/`\mathbb`) repair off (`--no-style-fix`).
+        public static var style: Bool?
         /// CLI-only: point the release check at another feed (`--release-feed`).
         public static var updateFeedURL: String?
         /// CLI-only: `--update-apply` installs under this folder (`--install-dir`).
@@ -236,6 +238,9 @@ public final class SettingsStore {
     /// Put `\mathrm` back on a differential whose `d` stands upright in the
     /// picture (measured: the model dropped it in 2 of 5 reads of `\frac{dy}{dx}`).
     public var uprightFix: Bool { Overrides.upright ?? true }
+
+    /// 그림에서 잃은 스타일(`\mathcal`/`\mathbb`)을 되살린다.
+    public var styleFix: Bool { Overrides.style ?? true }
 
     /// Set after the first-launch explanation has been shown once.
     public var hasOnboarded: Bool {

@@ -215,6 +215,33 @@ if let boldPath = value(for: "--bold-stats", in: arguments) {
     exit(0)
 }
 
+if let stylePath = value(for: "--style-stats", in: arguments) {
+    guard let image = NSImage(contentsOfFile: stylePath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        printErr("이미지를 열 수 없습니다: \(stylePath)")
+        exit(2)
+    }
+    let runs = ImageTools.columnRuns(image)
+    var lines = ["blocks=\(runs.count)"]
+    for (index, run) in runs.enumerated() {
+        guard let cells = ImageTools.glyphCells(image, box: run) else {
+            lines.append("  \(index): x\(run.x0)...\(run.x1) y\(run.y0)...\(run.y1) no cells")
+            continue
+        }
+        let nearest = GlyphStyle.nearestLetter(cells)
+        lines.append("  \(index): x\(run.x0)...\(run.x1) y\(run.y0)...\(run.y1) nearest="
+                     + "\(nearest.map { "\($0.letter):\($0.style.rawValue)" } ?? "-")")
+    }
+    if let letter = value(for: "--letter", in: arguments)?.first {
+        if let verdict = runs.compactMap({ ImageTools.glyphCells(image, box: $0) })
+            .compactMap({ GlyphStyle.verdict($0, letter: letter) }).first {
+            lines.append("verdict \(letter): \(verdict.style.rawValue) "
+                         + "styleMargin=\(Int(verdict.styleMargin)) letterMargin=\(Int(verdict.letterMargin))")
+        }
+    }
+    printOut(lines.joined(separator: "\n"))
+    exit(0)
+}
+
 if arguments.contains("--show-alt") {
     SettingsStore.Overrides.showAlternative = true
 }
@@ -229,6 +256,10 @@ if arguments.contains("--no-bold-fix") {
 
 if arguments.contains("--no-upright-fix") {
     SettingsStore.Overrides.upright = false
+}
+
+if arguments.contains("--no-style-fix") {
+    SettingsStore.Overrides.style = false
 }
 
 if arguments.contains("--no-warmup") {

@@ -136,11 +136,14 @@ public enum SnipPipeline {
         let crossCheck = try await secondOpinion(image: image, scale: scale,
                                                  first: latex, recognizer: recognizer)
         func finish(_ value: String, note: String?) -> Transcription {
-            Transcription(latex: value,
-                          note: note ?? crossCheck.note,
-                          raw: latex,
-                          alternative: crossCheck.alternative,
-                          tailFlipped: tailFlips)
+            // The picture keeps the style the model drops: one capital letter, one
+            // glyph, so rewrite only that letter when the blocks line up.
+            let styled = SettingsStore.shared.styleFix ? StyleRepair.apply(latex: value, around: image) : nil
+            return Transcription(latex: styled?.latex ?? value,
+                                 note: note ?? crossCheck.note,
+                                 raw: latex,
+                                 alternative: crossCheck.alternative,
+                                 tailFlipped: tailFlips)
         }
         guard SettingsStore.shared.radicalFix else { return finish(latex, note: nil) }
         guard latex.contains("\\sqrt") else {
