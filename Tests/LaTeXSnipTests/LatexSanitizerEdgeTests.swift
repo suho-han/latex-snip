@@ -22,6 +22,8 @@ final class LatexSanitizerEdgeTests: XCTestCase {
     func testRadicandBarIsTheRadicalsOwn() {
         XCTAssertEqual(LatexSanitizer.sanitize(#"\frac{\sqrt{\overline{a}}}{b}"#), #"\frac{\sqrt{a}}{b}"#)
         XCTAssertEqual(LatexSanitizer.sanitize(#"\sqrt{\overline{x + 1}}"#), #"\sqrt{x + 1}"#)
+        // 겹친 중괄호 한 겹도 같은 규칙
+        XCTAssertEqual(LatexSanitizer.sanitize(#"\frac{\sqrt{\overline{{a}}}}{b}"#), #"\frac{\sqrt{a}}{b}"#)
         // 근호 밖의 overline 은 그대로 둔다
         XCTAssertEqual(LatexSanitizer.sanitize(#"\overline{ab} + \sqrt{c}"#), #"\overline{ab} + \sqrt{c}"#)
     }

@@ -208,6 +208,57 @@ public enum ImageTools {
         return (baseHeight, last - first)
     }
 
+    /// The first and last column that carry ink: a radical bar that spans them
+    /// covers the whole formula, so the root is the formula.
+    /// Contiguous blocks of inked columns below `belowRow` (gaps up to 2 px are
+    /// bridged). The radical's own tail is one block to the left of the bar; a
+    /// term standing beside the root is another one.
+    public static func inkRuns(_ image: CGImage, belowRow: Int) -> [(first: Int, last: Int)] {
+        let width = image.width
+        let height = image.height
+        guard width > 2, height > 2 else { return [] }
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return [] }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let top = max(0, min(height - 1, belowRow + 1))
+        var inked = [Bool](repeating: false, count: width)
+        for x in 0..<width {
+            for y in top..<height where pixels[y * width + x] < 140 {
+                inked[x] = true
+                break
+            }
+        }
+        var runs: [(first: Int, last: Int)] = []
+        var index = 0
+        while index < width {
+            guard inked[index] else {
+                index += 1
+                continue
+            }
+            var last = index
+            var gap = 0
+            var probe = index + 1
+            while probe < width {
+                if inked[probe] {
+                    last = probe
+                    gap = 0
+                } else {
+                    gap += 1
+                    if gap > 2 { break }
+                }
+                probe += 1
+            }
+            runs.append((index, last))
+            index = last + 1
+        }
+        return runs
+    }
+
     /// The right-most block of ink that sits above the main text band: that is
     /// where a superscript (and anything nested inside it) lives.
     public static func superscriptRegion(_ image: CGImage) -> CGRect? {

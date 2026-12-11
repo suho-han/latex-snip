@@ -62,6 +62,32 @@ public enum RadicalDetector {
         return false
     }
 
+    /// A longer horizontal rule that reaches outside the bar: the fraction line of
+    /// a bigger fraction the root sits inside. `\frac{\sqrt{a}}{b}` has one, a
+    /// root drawn over a whole formula (`\sqrt{\frac{a+b}{c}}`) does not.
+    public static func hasWiderRuleBelow(_ image: CGImage, bar: RadicalBar) -> Bool {
+        guard let pixels = grayscale(of: image) else { return false }
+        let width = image.width
+        let height = image.height
+        let barLength = bar.x1 - bar.x0 + 1
+        for y in (bar.y1 + 3)..<height {
+            var x = 0
+            while x < width {
+                guard pixels[y * width + x] < darkThreshold else {
+                    x += 1
+                    continue
+                }
+                let start = x
+                while x < width, pixels[y * width + x] < darkThreshold { x += 1 }
+                let length = x - start
+                if length > barLength, start < bar.x0 - 1 || x - 1 > bar.x1 + 1 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     public static func bars(in image: CGImage) -> [RadicalBar] {
         guard let pixels = grayscale(of: image) else { return [] }
         let width = image.width

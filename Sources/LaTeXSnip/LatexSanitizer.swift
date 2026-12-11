@@ -81,7 +81,11 @@ public enum LatexSanitizer {
     /// of context — and the extra `\overline` then renders as a second line.
     public static func stripRadicandBar(_ text: String) -> String {
         let pattern = try! NSRegularExpression(pattern: #"\\sqrt\s*\{\s*\\overline\s*\{([^{}]*)\}\s*\}"#)
-        return pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+        // one extra brace layer shows up too (`\overline{{a}}`)
+        let doubled = try! NSRegularExpression(pattern: #"\\sqrt\s*\{\s*\\overline\s*\{\s*\{([^{}]*)\}\s*\}\s*\}"#)
+        let once = pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                                    withTemplate: #"\\sqrt{$1}"#)
+        return doubled.stringByReplacingMatches(in: once, range: NSRange(once.startIndex..., in: once),
                                                 withTemplate: #"\\sqrt{$1}"#)
     }
 

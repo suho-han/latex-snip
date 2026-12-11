@@ -131,6 +131,45 @@ final class RadicalDetectorTests: XCTestCase {
         return context.makeImage()
     }
 
+    /// The model pulls the root inward around one term: the bar covers the whole
+    /// formula, so the crop reading of it replaces the formula.
+    func testWholeRootRebuildsFromTheBarReading() {
+        let outcome = RadicalFixer.wholeRoot(latex: #"\frac{\sqrt{a + b}}{c}"#, reading: #"\frac{a + b}{c}"#)
+        XCTAssertEqual(outcome?.latex, #"\sqrt{\frac{a + b}{c}}"#)
+        XCTAssertEqual(outcome?.applied, true)
+    }
+
+    func testWholeRootRefusesWhenAnAtomWouldVanish() {
+        // 크롭 읽기가 b 를 잃으면 근호 전체를 그 읽기로 바꾸지 않는다
+        XCTAssertNil(RadicalFixer.wholeRoot(latex: #"\sqrt{a + b}"#, reading: #"a + c"#))
+        // 이미 같은 수식이면 바꿀 것이 없다
+        XCTAssertNil(RadicalFixer.wholeRoot(latex: #"\sqrt{a + b}"#, reading: #"a + b"#))
+        // 근호가 여러 개면 어느 막대인지 알 수 없다
+        XCTAssertNil(RadicalFixer.wholeRoot(latex: #"\sqrt{a} + \sqrt{b}"#, reading: #"a"#))
+    }
+
+    func testAWiderRuleBelowMeansTheRootSitsInsideAFraction() throws {
+        let width = 220, height = 120
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                              bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 60, y: 90, width: 40, height: 2))        // root bar
+        context.fill(CGRect(x: 30, y: 60, width: 160, height: 2))       // outer fraction line, wider
+        let image = try XCTUnwrap(context.makeImage())
+        // CG origin is bottom-left: the root bar at y=90 sits at rows 28...29
+        let bar = RadicalBar(x0: 60, x1: 99, y0: 28, y1: 29)
+        XCTAssertTrue(RadicalDetector.hasWiderRuleBelow(image, bar: bar))
+
+        // 같은 그림에서 넓은 선을 지우면 근호는 바깥 분수의 일부가 아니다
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 30, y: 60, width: 160, height: 2))
+        let plain = try XCTUnwrap(context.makeImage())
+        XCTAssertFalse(RadicalDetector.hasWiderRuleBelow(plain, bar: bar))
+    }
+
     func testFindsTheBarOverAFraction() throws {
         let image = try XCTUnwrap(makeRootOverFractionImage())
         XCTAssertEqual(RadicalDetector.bars(in: image).count, 1)

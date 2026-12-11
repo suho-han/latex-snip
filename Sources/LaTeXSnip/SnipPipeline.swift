@@ -168,10 +168,22 @@ public enum SnipPipeline {
                 Log.shared.write("radical: radicand crop failed for bar \(bar.x0)...\(bar.x1)")
                 continue
             }
-            let outcome = RadicalFixer.apply(latex: updated,
-                                             radicand: reading,
-                                             spanIndex: index,
-                                             spanCount: bars.count)
+            // the bar covering every inked column means the root is the whole
+            // formula: the crop read replaces it instead of being spliced in
+            // only the ink *under* the bar counts: the radical's own tail is ink
+            // to the left of it, and a term beside the root is ink to the right
+            let below = ImageTools.inkRuns(image, belowRow: bar.y1)
+            // the root covers everything when nothing stands to its right and the
+            // only block left of the bar is the radical's own tail
+            let coversAll = bars.count == 1
+                && below.last.map { bar.x1 >= $0.last - 2 } == true
+                && below.filter { $0.last < bar.x0 - 1 }.count <= 1
+                && !RadicalDetector.hasWiderRuleBelow(image, bar: bar)
+            let outcome = (coversAll ? RadicalFixer.wholeRoot(latex: updated, reading: reading) : nil)
+                ?? RadicalFixer.apply(latex: updated,
+                                      radicand: reading,
+                                      spanIndex: index,
+                                      spanCount: bars.count)
             Log.shared.write("radical: bar=\(bar.x0)...\(bar.x1) radicand=\(reading) applied=\(outcome.applied)")
             if outcome.applied { updated = outcome.latex }
             if let note = outcome.note, !notes.contains(note) { notes.append(note) }

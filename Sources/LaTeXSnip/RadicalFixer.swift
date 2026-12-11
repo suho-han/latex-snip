@@ -63,6 +63,41 @@ public enum RadicalFixer {
                        note: "근호 범위를 확인하세요 — 자동 교정하지 못했습니다")
     }
 
+    /// The bar spans the whole formula, so the whole formula is the radicand —
+    /// and the crop read of it *is* the answer. This is the case where the model
+    /// pulls the root inward around one term: `\sqrt{\frac{a+b}{c}}` comes back
+    /// as `\frac{\sqrt{a+b}}{c}`, which the boundary rule above cannot fix
+    /// because nothing has to move *out* of the root.
+    ///
+    /// Nothing is rewritten unless the atoms of the current root argument all
+    /// survive, in order, inside the new reading: a crop that lost or invented a
+    /// term is rejected.
+    public static func wholeRoot(latex: String, reading raw: String) -> Outcome? {
+        let reading = stripPunctuation(stripBarWrapper(raw))
+        guard !reading.isEmpty, !reading.contains("\\sqrt") else { return nil }
+        let spans = sqrtSpans(in: latex)
+        guard spans.count == 1 else { return nil }
+        let argument = spans[0].argument
+        guard !isSameRadicand(argument, reading) else { return nil }
+        guard keepsAtoms(inside: argument, of: reading) else { return nil }
+        let fixed = "\\sqrt{" + reading + "}"
+        guard fixed != latex else { return nil }
+        return Outcome(latex: fixed, applied: true,
+                       note: "근호가 수식 전체를 덮고 있어 범위를 다시 세웠습니다")
+    }
+
+    /// Every atom of `argument` appears, in order, among the atoms of `reading`.
+    static func keepsAtoms(inside argument: String, of reading: String) -> Bool {
+        let needle = comparableAtoms(argument)
+        let haystack = comparableAtoms(reading)
+        guard !needle.isEmpty, haystack.count >= needle.count else { return false }
+        var index = 0
+        for atom in haystack where index < needle.count {
+            if atom.text == needle[index].text { index += 1 }
+        }
+        return index == needle.count
+    }
+
     // MARK: - boundary decision
 
     struct Split {
