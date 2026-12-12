@@ -111,6 +111,34 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(store.recognizeScale, 1)
     }
 
+    /// 인식 동작은 기본 화면이 아니라 「고급」 안에 있다: 조작할 것이 없어 기본 화면만 길게 만든다.
+    func testRecognitionBehaviorsLiveInsideTheAdvancedSection() throws {
+        _ = NSApplication.shared
+        let suite = "latexsnip.tests." + UUID().uuidString
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(suite: suite)
+
+        let controller = SettingsViewController(settings: store)
+        controller.loadViewIfNeeded()
+        let labels = allViews(in: controller.view).compactMap { $0 as? NSTextField }
+        func shown(_ text: String) -> Bool {
+            labels.contains { $0.stringValue.contains(text) && !$0.isHiddenOrHasHiddenAncestor }
+        }
+        // 기본 화면(고급을 열기 전): 엔진·단축키·업데이트만 보이고 인식 동작은 접혀 있다.
+        for behavior in ["인식 동작", "두 번 읽어 교차 확인", "읽기 전에 2배 확대", "시작할 때 모델 미리 데우기"] {
+            XCTAssertFalse(shown(behavior), "'\(behavior)' is still on the default settings screen")
+        }
+        XCTAssertTrue(shown("엔진"), "the engine section stays on the default screen")
+
+        // 고급을 열면 그 안에 인식 동작이 나타난다.
+        controller.setAdvancedVisible(true)
+        controller.view.layoutSubtreeIfNeeded()
+        for behavior in ["인식 동작", "두 번 읽어 교차 확인", "읽기 전에 2배 확대", "시작할 때 모델 미리 데우기"] {
+            XCTAssertTrue(shown(behavior), "'\(behavior)' does not appear in the advanced section")
+        }
+        XCTAssertTrue(shown("개발자 설정"), "the developer rows keep their own group")
+    }
+
     private func allViews(in view: NSView) -> [NSView] {
         view.subviews.reduce(into: [view]) { result, subview in
             result.append(contentsOf: allViews(in: subview))

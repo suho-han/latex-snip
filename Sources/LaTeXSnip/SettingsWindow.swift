@@ -374,7 +374,8 @@ final class SettingsViewController: NSViewController {
         ]
 
         // 인식 동작 — 끄고 켜는 옵션이 아니라 늘 켜져 있는 기본값이다. 각 동작이
-        // 실제로 무엇을 바꾸는지 측정 예시로만 보여 준다.
+        // 실제로 무엇을 바꾸는지 측정 예시로만 보여 준다. 조작할 것이 없고 기본 화면만
+        // 길어지므로 아래 고급 영역 안에 접어 둔다.
         behaviorRows = [
             ("verify", "두 번 읽어 교차 확인",
              "반전 이미지로 한 번 더 읽어 지어낸 내용을 잡습니다. 두 판독이 다르면 고르지 않고 알려 줍니다."),
@@ -437,7 +438,16 @@ final class SettingsViewController: NSViewController {
         tools.spacing = 8
         tools.alignment = .centerY
 
-        let advancedRows: [NSView] = [
+        // 고급 안의 첫 묶음: 인식 동작(늘 켜져 있는 기본값과 그 측정 예시). 조작할 것이 없어 기본
+        // 화면에서는 빼고 여기에만 둔다 → 기본 설정은 엔진·단축키·업데이트만 남는다.
+        var advancedRows: [NSView] = [
+            titleLabel("인식 동작", font: Brand.Font.section(), color: Brand.textFaint),
+        ]
+        advancedRows.append(contentsOf: switchRows)
+        advancedRows.append(divider())
+        // 두 번째 묶음: 개발자 설정(프롬프트·경로·모델·릴리스 피드·도구).
+        advancedRows.append(titleLabel("개발자 설정", font: Brand.Font.section(), color: Brand.textFaint))
+        advancedRows.append(contentsOf: [
             horizontalRow(label: "프롬프트", control: promptArea),
             fieldRow("codex 경로", codexBox),
             fieldRow("모델", modelBox),
@@ -446,7 +456,7 @@ final class SettingsViewController: NSViewController {
             fieldRow("릴리스 피드", feedBox),
             divider(),
             rowContainer(tools),
-        ]
+        ])
         let advancedBody = card(advancedRows)
         let advancedTitle = sectionHeader("고급 (개발자)")
         advancedBodyView = advancedBody
@@ -482,7 +492,6 @@ final class SettingsViewController: NSViewController {
         let sections: [(String, [NSView])] = [
             ("인식 엔진", engineRows),
             ("단축키", hotKeyRows),
-            ("인식 동작", switchRows),
             ("업데이트", updateRows),
         ]
         for (title, rows) in sections {

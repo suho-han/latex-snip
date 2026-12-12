@@ -335,6 +335,14 @@ if arguments.contains("--demo-settings") {
         if let key = value(for: "--focus", in: arguments) {
             controller.scrollToDemo(key: key)
         }
+        // --scroll-top renders the top of the form after opening a section
+        // (고급을 열면 자동으로 아래로 스크롤되므로, 그 첫 묶음을 보려면 필요하다).
+        if arguments.contains("--scroll-top"),
+           let view = controller.window?.contentView,
+           let scroll = findScrollView(in: view) {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
         // --scroll-bottom renders the lower half of the form (업데이트 section).
         if arguments.contains("--scroll-bottom"),
            let view = controller.window?.contentView,
