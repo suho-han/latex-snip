@@ -67,6 +67,8 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --no-warmup        이 실행에서 모델 미리 데우기 끄기
   LaTeXSnip --show-alt         두 번째 읽기를 일치할 때도 출력 (진단용)
   LaTeXSnip --ink-stats <png>  글리프별 잉크 두께 진단 (굵기 판정용)
+  LaTeXSnip --bold-stats <png> [--latex "…"]  밴드 글리프의 굵기 지표와 bold 판정
+  LaTeXSnip --accent-stats <png> [--latex "…"]  잉크 성분·악센트 표시 후보·복원 결과
   LaTeXSnip --upright-stats <png>  분수 분자·분모 글자의 기울기 진단 (\\mathrm 판정용)
   LaTeXSnip --simulate-snip <screen> --rect x,y,w,h   앱과 같은 파이프라인으로 캡처 흉내
   LaTeXSnip --compose-screen <formula.png> <out.png>  캡처 테스트용 화면 합성
