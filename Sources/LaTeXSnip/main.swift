@@ -478,6 +478,29 @@ if arguments.contains("--demo-menu") {
     app.run()
 }
 
+if arguments.contains("--demo-first-run") {
+    // 첫 실행 안내를 실제 앱과 같은 창으로 띄우고 스냅샷한다(모달이 아니라는 것도
+    // 같이 찍을 수 있다).
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let trusted = arguments.contains("--trusted")
+    let guide = FirstRunGuideWindow.present(trusted: trusted,
+                                            shortcut: "\u{21E7}\u{2318}X",
+                                            engine: "Apple 온디바이스 (기기 안에서 처리, 네트워크 전송 없음)",
+                                            onPermission: {})
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+        var note = "modal=\(NSApp.modalWindow == nil ? "none" : "window") visible=\(guide.isVisible) size=\(Int(guide.frame.width))x\(Int(guide.frame.height))"
+        if let path = value(for: "--snapshot", in: arguments),
+           let view = guide.contentView {
+            let ok = writeViewSnapshot(view, to: path)
+            note += ok ? " snapshot=\(path)" : " snapshot=failed"
+        }
+        printOut("demo-first-run: " + note)
+        exit(0)
+    }
+    app.run()
+}
+
 if arguments.contains("--demo-ui") {
     // Smoke test for the UI surfaces a snip goes through: the selection hint
     // drawn on the frozen screen, the 변환/다시 선택/취소 bar, and the rendered

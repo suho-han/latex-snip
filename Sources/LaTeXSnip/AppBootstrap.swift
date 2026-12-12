@@ -260,27 +260,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// One short explanation the first time the app runs: what the hotkey is,
     /// whether screen recording is granted, and which engine does the reading.
+    ///
+    /// 실행 직후 모달을 열면(활성화되지 않은 accessory 앱) 창이 뒤에 깔리고 상태
+    /// 아이콘 클릭이 통째로 무시된다 — 그래서 런루프가 돌기 시작한 뒤 비모달 창으로 띄운다.
     private func showFirstRunGuideIfNeeded() {
         guard !settings.hasOnboarded else { return }
         settings.hasOnboarded = true
         let trusted = ScreenCapture.isTrusted
-        let alert = NSAlert()
-        alert.messageText = "LaTeXSnip 준비 완료"
-        var lines: [String] = []
-        lines.append("단축키 " + HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers) + " 로 화면을 고정하고, 두 번 클릭해 수식을 선택하세요.")
-        lines.append("인식 엔진: " + settings.backend.title + (settings.backend == .applemodel ? " (기기 안에서 처리, 네트워크 전송 없음)" : " (네트워크 사용)"))
-        if !trusted {
-            lines.append("⚠️ 화면 기록 권한이 아직 없습니다. 아래 버튼으로 켠 뒤 앱을 다시 실행하세요.")
-        }
-        if let hint = AppleModelStatus.hint {
-            lines.append(hint)
-        }
-        alert.informativeText = lines.joined(separator: "\n")
-        alert.addButton(withTitle: trusted ? "시작하기" : "권한 설정 열기")
-        alert.addButton(withTitle: "나중에")
-        if alert.runModal() == .alertFirstButtonReturn, !trusted {
-            _ = ScreenCapture.requestPermission()
-            AppMaintenance.openPrivacySettings()
+        let shortcut = HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers)
+        let engine = settings.backend.title + (settings.backend == .applemodel ? " (기기 안에서 처리, 네트워크 전송 없음)" : " (네트워크 사용)")
+        let hint = AppleModelStatus.hint
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            FirstRunGuideWindow.present(trusted: trusted,
+                                  shortcut: shortcut,
+                                  engine: engine,
+                                  hint: hint) {
+                _ = ScreenCapture.requestPermission()
+                AppMaintenance.openPrivacySettings()
+            }
         }
     }
 
@@ -289,12 +286,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func promptForScreenPermission() {
-        let alert = NSAlert()
-        alert.messageText = "화면 기록 권한이 필요합니다"
-        alert.informativeText = "LaTeXSnip은 단축키로 화면을 캡처해 수식을 읽습니다.\n시스템 설정 > 개인정보 보호 및 보안 > 화면 기록에서 LaTeXSnip을 켠 뒤 앱을 다시 실행하세요."
-        alert.addButton(withTitle: "권한 요청")
-        alert.addButton(withTitle: "나중에")
-        if alert.runModal() == .alertFirstButtonReturn {
+        // 단축키는 앱이 비활성일 때 눌리므로 모달을 열면 창이 뒤에 깔린 채 클릭을
+        // 삼킨다(첫 실행 안내와 같은 함정) — 비모달 브랜드 창으로 띄운다.
+        FirstRunGuideWindow.presentNotice(
+            title: "화면 기록 권한이 필요합니다",
+            message: "LaTeXSnip은 단축키로 화면을 캡처해 수식을 읽습니다.\n시스템 설정 > 개인정보 보호 및 보안 > 화면 기록에서 LaTeXSnip을 켠 뒤 앱을 다시 실행하세요.",
+            primary: "권한 요청") {
             _ = ScreenCapture.requestPermission()
             AppMaintenance.openPrivacySettings()
         }
