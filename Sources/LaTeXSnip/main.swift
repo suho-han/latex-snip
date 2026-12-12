@@ -53,13 +53,14 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip                      메뉴 막대 앱으로 실행 (단축키 ⌘⇧X, 설정에서 변경 가능)
   LaTeXSnip --recognize <png>    이미지 파일을 LaTeX로 변환해 표준출력 (--copy 로 클립보드 복사)
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
-  LaTeXSnip --backend <name>     applemodel | codex | openai (일회성 override, 기본은 온디바이스)
+  LaTeXSnip --backend <name> [--prompt "…"]     applemodel | codex | openai (일회성 override, 기본은 온디바이스)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --no-upright-fix   \\mathrm 복구 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
   LaTeXSnip --no-bold-fix      획 두께로 굵은 글씨 복구 끄기 (이 실행에만)
   LaTeXSnip --no-accent-fix    그림에 없는 악센트 제거 끄기 (이 실행에만)
   LaTeXSnip --no-delim-fix     그림에 없는 세로 막대(`\\left|…\\right|`) 제거 끄기
+  LaTeXSnip --no-style-fix     읽기에서 잃은 \\mathcal·\\mathbb 스타일 복구 끄기 (이 실행에만)
   LaTeXSnip --frac-fix --tail-fix --nest-fix   각 교정 켜기 (기본값은 모두 켜짐)
   LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (기본 2, 이 실행에만)
   LaTeXSnip --deadline <초>     모델 응답 데드라인 (기본 15초)
@@ -70,10 +71,18 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --bold-stats <png> [--latex "…"]  밴드 글리프의 굵기 지표와 bold 판정
   LaTeXSnip --accent-stats <png> [--latex "…"]  잉크 성분·악센트 표시 후보·복원 결과
   LaTeXSnip --upright-stats <png>  분수 분자·분모 글자의 기울기 진단 (\\mathrm 판정용)
+  LaTeXSnip --radical-stats <png>  근호 막대 후보와 길이 진단
+  LaTeXSnip --style-stats <png> [--latex "…"]   글리프 스타일 판정 진단 (\\mathcal·\\mathbb)
+  LaTeXSnip --bold-debug <png>     굵기 복구 판정 과정을 출력
+  LaTeXSnip --sanitize <latex>     모델 출력 정리기만 따로 실행
   LaTeXSnip --simulate-snip <screen> --rect x,y,w,h   앱과 같은 파이프라인으로 캡처 흉내
-  LaTeXSnip --compose-screen <formula.png> <out.png>  캡처 테스트용 화면 합성
-  LaTeXSnip --demo-overlay <formula.png>             선택 오버레이 스모크 테스트
-  LaTeXSnip --demo-ui --demo-settings                UI 스모크 테스트
+  LaTeXSnip --compose-screen <formula.png> <out.png> [--canvas WxH] [--place x,y]  캡처 테스트용 화면 합성
+  LaTeXSnip --demo-overlay <formula.png> [--timeout 초]  선택 오버레이 스모크 테스트
+  LaTeXSnip --demo-ui                                액션 바·미리보기 스모크 테스트
+  LaTeXSnip --demo-menu --snapshot <png>             메뉴 패널을 PNG 로 저장 (--submenu)
+  LaTeXSnip --demo-settings --snapshot <png>         설정 창을 PNG 로 저장 (--advanced · --scroll-bottom · --focus <동작>)
+  LaTeXSnip --demo-first-run --snapshot <png>        첫 실행 안내 창을 PNG 로 저장 (--trusted)
+  LaTeXSnip --demo-permission-help --snapshot <png>  권한 도우미 창을 PNG 로 저장
   LaTeXSnip --render <out.png> --latex "<latex>"     미리보기 렌더러
   LaTeXSnip --recognize <png> [--scale N]            한 장만 인식해 LaTeX 출력
   LaTeXSnip --upscale <png> [--scale N] [--out p]    모델에 보낼 확대본만 저장 (데모용)
@@ -83,6 +92,8 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --release-feed <url>  업데이트 확인에 쓸 피드 (파일 경로나 http 주소)
   LaTeXSnip --install-dir <dir>   --update-apply 가 설치할 상위 폴더 (기본 /Applications)
   LaTeXSnip --relaunch            설치 후 앱을 다시 실행 (--install-dir 를 쓸 때 기본 꺼짐)
+  LaTeXSnip --permission       서명(requirement)·화면 기록 권한 상태 진단
+  LaTeXSnip --selftest         내장 셀프테스트 (exit 0/1)
   LaTeXSnip --version
   LaTeXSnip --help
 """

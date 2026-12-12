@@ -1,11 +1,39 @@
 # LaTeXSnip
 
-<https://github.com/suho-han/latex-snip>
+<https://github.com/suho-han/latex-snip> · [English README](README.en.md)
 
 화면에 있는 수식을 **단축키 → 2번 클릭 → LaTeX 클립보드 복사**로 옮기는 macOS 메뉴 막대 앱입니다.
 Developer ID 서명, 공증(notarization), DMG 없이도 설치·실행됩니다.
 
     ⌘⇧X  →  화면이 얼어붙음  →  첫 클릭(시작점) + 둘째 클릭(끝점)  →  LaTeX가 클립보드에
+
+## 화면
+
+이미지는 **앱 자신의 데모 모드**(`--demo-menu` · `--demo-settings` · `--demo-ui` · `--demo-first-run` 의 `--snapshot`)로 같은 뷰를 PNG 로 저장한 것입니다 — 화면 기록 권한 없이 찍히고, 앱이 실제로 그리는 그대로입니다. 설정 창 푸터의 빨간 `화면 기록 꺼짐` 은 스냅샷을 만든 프로세스에 권한이 없어서이고, 설치본에서 권한을 켜면 초록 `화면 기록 허용됨` 으로 바뀝니다.
+
+<img src="docs/images/menu.png" width="240" alt="메뉴 막대 패널">
+
+**메뉴 막대 패널**(`∫`) — 수식 캡처 · 마지막 결과 복사/미리보기 · 최근 변환 · 업데이트 확인 · 설정. NSMenu 가 아니라 앱이 직접 그린 패널입니다.
+
+<img src="docs/images/action-bar.png" width="420" alt="선택 후 액션 바">
+
+**선택 후 액션 바** — 두 번 클릭으로 영역을 잡으면 `✅ 변환 ⏎` · `🔄 다시 선택 R` · `❌ 취소 Esc` 가 뜹니다.
+
+<img src="docs/images/preview.png" width="360" alt="복사 후 미리보기">
+
+**복사 후 미리보기** — 결과를 미니 LaTeX 렌더러로 그려 보여 주고, 배지가 실제 클립보드 상태를 말해 줍니다(`다시 복사` = ⌘C).
+
+<img src="docs/images/settings.png" width="520" alt="설정 창">
+
+**설정 창** — 기본 화면은 세 묶음입니다: 인식 엔진 · 단축키 · 업데이트.
+
+<img src="docs/images/settings-advanced.png" width="520" alt="설정 창 고급 ▸ 인식 동작">
+
+**설정 ▸ 고급 ▸ 인식 동작** — 동작마다 입력(실제 논문 크롭)·출력(모델이 돌려준 결과) 예시 카드가 붙어 있고, 2.6초마다 `지금`(그 동작으로 읽은 결과)과 `빼면`(그 동작 없이 읽은 결과)을 오갑니다.
+
+<img src="docs/images/first-run.png" width="420" alt="첫 실행 안내">
+
+**첫 실행 안내** — 처음 한 번만 뜨는 비모달 창입니다(단축키 · 엔진 · 권한 상태).
 
 ## 동작 방식
 
@@ -275,20 +303,35 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
     LaTeXSnip --recognize f.png --tail-fix --nest-fix # 꼬리/위첨자 재읽기 (기본 켜짐)
     LaTeXSnip --recognize f.png --frac-fix            # 중첩 분수 재조립 (기본 켜짐)
     LaTeXSnip --warmup --deadline 15                 # 콜드/웜 측정, 모델 데드라인
+    LaTeXSnip --no-warmup                            # 이 실행에서 미리 데우기 끄기
+    LaTeXSnip --show-alt                             # 두 번째 읽기를 일치할 때도 출력 (진단)
     LaTeXSnip --ink-stats f.png                      # 글리프별 획 두께 진단
     LaTeXSnip --bold-stats f.png [--latex "..."]    # 밴드 글리프별 굵기 지표(bold 판정)
     LaTeXSnip --accent-stats f.png [--latex "..."]  # 잉크 성분과 악센트 표시 후보 진단
+    LaTeXSnip --upright-stats f.png                  # 분자·분모 글자 기울기 진단 (\mathrm 판정)
     LaTeXSnip --radical-stats f.png                  # 근호 막대 후보와 길이 진단
+    LaTeXSnip --style-stats f.png [--latex "..."]   # 글리프 스타일 판정 진단 (\mathcal/\mathbb)
     LaTeXSnip --bold-debug f.png                     # 굵기 복구 판정 과정 출력
+    LaTeXSnip --sanitize "\\frac{1}{2}"              # 모델 출력 정리기만 따로 실행
     LaTeXSnip --no-bold-fix --recognize f.png        # 굵기 복구 끄기
     LaTeXSnip --no-upright-fix --recognize f.png     # \mathrm 복구 끄기
     LaTeXSnip --no-accent-fix --recognize f.png      # 악센트 확인·복원 끄기
     LaTeXSnip --no-delim-fix --recognize f.png       # 그림에 없는 세로 막대 제거 끄기
+    LaTeXSnip --no-style-fix --recognize f.png       # \mathcal/\mathbb 스타일 복구 끄기
+    LaTeXSnip --upscale f.png --scale 2 --out up.png # 모델에 보낼 확대본만 저장
     LaTeXSnip --backends                            # 이 빌드가 제공하는 엔진 목록
+    LaTeXSnip --permission                          # 서명·화면 기록 권한 진단
+    LaTeXSnip --selftest                            # 내장 셀프테스트
+    LaTeXSnip --version | --help
     LaTeXSnip --update-check [--json]               # 공개 릴리스 피드에 새 버전이 있는지
     LaTeXSnip --update-apply                        # 릴리스 zip 검증 후 설치 + 재실행
-    LaTeXSnip --release-feed <url>                   # 피드를 이 실행에서만 바꾸기 (파일 경로 가능)
-    LaTeXSnip --install-dir <dir>                    # --update-apply 설치 위치 (기본 /Applications)
+    LaTeXSnip --release-feed <url>                  # 피드를 이 실행에서만 바꾸기 (파일 경로 가능)
+    LaTeXSnip --install-dir <dir>                   # --update-apply 설치 위치 (기본 /Applications)
+    LaTeXSnip --relaunch                            # 설치 후 다시 실행 (--install-dir 와 함께 쓸 때 기본 꺼짐)
+    LaTeXSnip --demo-settings --advanced --focus bold --snapshot s.png  # 고급 구역의 특정 예시 카드까지
+    LaTeXSnip --demo-first-run --snapshot guide.png      # 첫 실행 안내 창 스냅샷 (--trusted: 권한 켜진 상태)
+    LaTeXSnip --demo-permission-help --snapshot help.png # 권한 도우미 창 스냅샷
+    LaTeXSnip --demo-menu --submenu --snapshot sub.png   # 최근 변환 서브패널만 렌더
 
 `--recognize` 는 `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=`, `prose=` 를 stderr로 알려줍니다.
 
@@ -296,34 +339,64 @@ ad-hoc 서명은 designated requirement가 `cdhash H"<바이너리 해시>"`입�
 
 ## 구조
 
-    Sources/LaTeXSnip/
-      main.swift              CLI 진입점 + 앱 부트스트랩
+    Sources/LaTeXSnip/        49개 파일
+      main.swift              CLI 진입점 + 앱 부트스트랩 + --help
       AppBootstrap.swift      메뉴 막대 아이콘, 메뉴 상태 모델, 권한 안내
       Brand.swift             자체 UI 토큰(색·타이포·패널·아이콘) + 카드/구분선
       BrandControls.swift     커스텀 컨트롤(토글·세그먼트·필드·팝업·버튼·키캡)
       StatusMenu.swift        자체 드롭다운 패널(행·호버·키보드·서브패널)
       SelectionOverlay.swift  화면별 오버레이 창 + 2-click 러버밴드
-      Geometry.swift          포인트↔픽셀 변환 (순수 함수, 테스트 대상)
-      Capture.swift           ScreenCaptureKit 캡처, PNG 인코딩/크롭
-      SnipPipeline.swift      크롭→인식 공용 경로
-      SnipController.swift    상태 오케스트레이션 + HUD
-      Recognizer.swift        applemodel / openai / codex 백엔드
-      LatexSanitizer.swift    모델 출력 정리 + 유니코드 폴백 (순수 함수)
-      Settings.swift          UserDefaults 설정
-      Updater.swift           git 원격 비교 + 업데이트 적용/판정 (Updater, UpdateMath)
-      UpdateScheduler.swift   주기 확인 타이머 + 자동 업데이트 정책
-      HotKey.swift            Carbon 전역 단축키
-      HUD.swift               상태 버블
-      SettingsWindow.swift    설정 창(자체 크롬 + 카드 레이아웃) + 단축키 레코더
-      Diagnostics.swift       cdhash/designated requirement 진단 (권한 문제 추적)
       SelectionActionBar.swift ✅ 변환 / 🔄 다시 선택 / ❌ 취소 바
       PreviewPanel.swift      복사 후 렌더 미리보기 패널
+      SnipController.swift    한 번의 캡처 오케스트레이션(단축키→캡처→선택→인식→복사→미리보기) + HUD
+      SnipPipeline.swift      크롭→인식 공용 경로 (앱과 --simulate-snip 이 같은 코드)
+      Geometry.swift          포인트↔픽셀 변환 (순수 함수, 테스트 대상)
+      Capture.swift           ScreenCaptureKit 캡처, PNG 인코딩/크롭
+      Clipboard.swift         일반 페이스트보드 쓰기를 한 곳에서 (되읽어 확인)
+      HotKey.swift            Carbon 전역 단축키
+      HUD.swift               상태 버블
+      Recognizer.swift        applemodel / openai / codex 백엔드
+      AppleModelStatus.swift  Apple Intelligence 가용성 판정 + 안내 문구
+      AsyncDeadline.swift     모델 호출 데드라인 (멈춘 호출이 HUD 를 붙잡지 않게)
+      Warmup.swift            시작할 때 모델 미리 데우기
+      LatexSanitizer.swift    모델 출력 정리 + 유니코드 폴백 (순수 함수)
+      Settings.swift          UserDefaults 설정 + CLI 오버라이드
+      SettingsWindow.swift    설정 창(자체 크롬 + 카드 레이아웃) + 단축키 레코더
+      RecognitionDemos.swift  설정 창 「인식 동작」 예시 카드의 실측값
+      MorphFormulaView.swift  두 판독 사이를 제자리에서 바꾸는 모프 뷰
+      FirstRunGuideWindow.swift 첫 실행 안내(비모달 창)
+      PermissionDragPanel.swift 화면 기록 권한을 켤 때 시스템 설정 옆 도우미 창
+      Diagnostics.swift       cdhash/designated requirement 진단 (권한 문제 추적)
+      Log.swift               ~/Library/Logs/LaTeXSnip.log 파일 로거
+      SelfTest.swift          --selftest
+      ImageInk.swift          잉크 비율·이진화 극성 (빈 크롭 게이트)
+      BoldInk.swift           글리프별 획 두께 측정
+      BoldWrap.swift          획 두께로 \mathbf 복구 + 대소문자 판정
+      UprightInk.swift        글자 기울기로 미분 d 의 \mathrm 복구
+      AccentInk.swift         읽기가 주장한 악센트를 그림과 대조
+      AccentAdd.swift         그림에만 있는 악센트를 되살림
+      DelimiterInk.swift      그림에 없는 세로 막대(\left|…\right|) 제거
+      RadicalDetector.swift   근호 막대 탐지
+      RadicalFixer.swift      두 인식을 경계 기준으로 비교해 근호 범위 교정
+      FractionRemedy.swift    중첩 분수 재조립
+      ScriptTail.swift        첨자 재읽기 (중첩 위첨자 복구 · 꼬리 방향 교정)
+      ReadAgreement.swift     반전 이미지 2차 읽기 비교
+      StyleRepair.swift       읽기에서 잃은 \mathcal · \mathbb 스타일 복원
+      GlyphStyle.swift        글리프 잉크 격자 + 스타일 원형 260개(26KB)
       MiniLatex.swift         미니 LaTeX 파서 (frac/sqrt/script/matrix/기호)
       MiniLatexRenderer.swift 미니 LaTeX → CGImage 레이아웃/렌더
-      SelfTest.swift          --selftest
-    Tests/LaTeXSnipTests/     155개 단위 테스트 (기하/정리/클립보드/설정/오버레이 렌더/텍스트 수식/미니 LaTeX/로그/업데이트/파이프라인)
-    scripts/                  build-app.sh, install.sh, release.sh, make-icon.sh, regress.sh, cask-verify.sh
+      Updater.swift           릴리스 피드 조회 + 다섯 state 판정 (Updater, UpdateMath)
+      ReleaseFeed.swift       릴리스 버전 파싱 + API/Atom 피드
+      ReleaseInstaller.swift  zip 내려받기 → 서명·버전·체크섬 검증 → 번들 교체
+      UpdateScheduler.swift   주기 확인 타이머 + 자동 업데이트 정책
+    Tests/LaTeXSnipTests/     25개 파일 · 223개 테스트 (2개는 로컬 코퍼스 PNG 가 있을 때만 도는 조건부)
+    scripts/                  build-app.sh, install.sh, release.sh, regress.sh + regress.py + regress-baseline.json(회귀 게이트),
+                              cask-verify.sh, make-icon.sh, make-icon.swift, make-demo-gif.swift,
+                              extract-equations.swift(예시 크롭 추출),
+                              formula-benchmark.py, frac-benchmark.py, script-benchmark.py,
+                              style-benchmark.py, sqrt-benchmark.py, glyph-style-train.py
     packaging/                cask 템플릿
+    docs/images/              README 스크린샷 (앱 데모 모드로 렌더)
 
 ## 개발
 
@@ -593,13 +666,13 @@ ink 게이트(빈 크롭이면 모델 호출 안 함)
 → 안내 문구/프로즈 게이트 → 클립보드
 ```
 
-설정 창의 **인식** 항목에서 교차 확인 / 2배 확대 / 첨자 재읽기 / 중첩 분수 / 굵은 글씨 복구 / 악센트 확인 / 워밍업을 한 번에 켜고 끌 수 있습니다(누가 코드를 고치지 않아도 되도록). CLI 플래그는 그 실행에만 적용되고 저장값을 덮어쓰지 않습니다.
+이 동작들은 모두 **기본 켜짐이고 설정 창에 스위치가 없습니다** — 측정으로 이득이 확인된 기본값이라 끌 이유가 없고, 스위치를 두면 어떤 조합이 옳은지 사용자가 판단해야 합니다(그래서 설정 창은 동작을 설명하는 예시 카드만 보여 줍니다). 그 실행에서만 끄려면 CLI 플래그(`--no-verify` · `--scale 1` · `--no-bold-fix` · `--no-style-fix` · `--no-warmup` …)를 쓰고, 플래그는 저장값을 덮어쓰지 않습니다.
 
 ## 첫 실행 · 타임아웃 · cask 설치
 
 **첫 실행 안내** — 처음 실행할 때 한 번만 뜹니다: 단축키, 인식 엔진(기기 내/네트워크), 화면 기록 권한 상태를 알려주고, 권한이 없으면 바로 설정 화면을 엽니다.
 
-**모델 워밍업** — 앱이 시작되면 작은 이미지로 모델을 미리 한 번 돌립니다(`Warmup`). 측정: 같은 프로세스에서 첫 호출 **0.91초** → 두 번째 **0.19초**, 실제 수식 크롭에서는 2.4초 → 1.3초. 워밍업이 없으면 사용자의 첫 캡처가 그 값을 냅니다. `--no-warmup`, 설정 `warmupModel` 로 끌 수 있습니다.
+**모델 워밍업** — 앱이 시작되면 작은 이미지로 모델을 미리 한 번 돌립니다(`Warmup`). 측정: 같은 프로세스에서 첫 호출 **0.91초** → 두 번째 **0.19초**, 실제 수식 크롭에서는 2.4초 → 1.3초. 워밍업이 없으면 사용자의 첫 캡처가 그 값을 냅니다. `--no-warmup` 으로 그 실행에서만 끌 수 있습니다(설정 스위치는 없음).
 
 정확히는: 콜드 비용은 **모델 데몬이 아직 안 떠 있을 때**입니다. 데몬이 이미 로드된 상태(예: 바로 재실행)에서는 `--warmup` 이 `cold=0.24s warm=0.21s` 로 나옵니다. 즉 이득은 로그인/부팅 뒤 첫 실행에 집중됩니다.
 
@@ -661,7 +734,7 @@ Homebrew는 받은 cask에 quarantine을 붙이고, 그 상태로는 미공증 �
 
 측정 (40개 수식, 같은 조건에서 기본/tail-fix 연속 실행): 36/40 → **38/40**, 발동 1건(정확히 그 사례), 악화 0건. 12개 중첩 첨자 전용 벤치마크는 9/12 (남은 실패는 3단 중첩 붕괴 `T_{ij}^{k^{l}}` → `k l`, 2단 붕괴 `p_{i j_{k}}`). 기본 경로 평균 1.62 s.
 
-`--tail-fix` 로 켜고, 설정 `SettingsStore.tailFix` 로 끌 수 있습니다.
+기본 켜짐입니다. 설정 스위치는 없고, `--tail-fix` 는 명시적으로 켜는 플래그입니다(발동 조건이 좁아 악화 0건으로 측정되어 끄는 플래그는 두지 않았습니다). `--recognize` 의 `tail=` 진단값과 로그로 발동 여부를 확인합니다.
 
 ## 읽기 전에 2배 확대 (기본값)
 
@@ -674,7 +747,7 @@ Homebrew는 받은 cask에 quarantine을 붙이고, 그 상태로는 미공증 �
 | dark 12pt 흰글씨/검은바탕 | 68/80 | **72/80** |
 | small 8pt/300dpi (이미 선명) | **75/80** | 71/80 |
 
-이미 선명한 300dpi 렌더에서는 손해가 있어서 설정으로 끌 수 있고(`SettingsStore.recognizeScale`), `--scale 1` 로 한 실행만 되돌릴 수 있습니다. 확대는 **모델에 보내는 픽셀에만** 적용되고 근호 검출·크롭 기하·교차 확인 비교에는 원본 좌표를 그대로 씁니다.
+이미 선명한 300dpi 렌더에서는 손해가 있어서 `--scale 1` 로 한 실행만 되돌릴 수 있습니다(설정 스위치는 없고 기본값은 2배). 확대는 **모델에 보내는 픽셀에만** 적용되고 근호 검출·크롭 기하·교차 확인 비교에는 원본 좌표를 그대로 씁니다.
 
 전체 40개 기준 paper 정확도는 33/40 → **37/40**, 평균 소요 1.30 → 1.57 s 입니다.
 
@@ -695,7 +768,7 @@ Homebrew는 받은 cask에 quarantine을 붙이고, 그 상태로는 미공증 �
 
 불일치일 때 앱은 **첫 결과를 복사하되** 미리보기에 `두 번 읽었을 때 결과가 다릅니다 — 확인 후 사용하세요` 와 `두 번째 읽기: …` 를 함께 보여줍니다. 둘 중 어느 쪽이 맞는지 자동으로 고르지는 않습니다 — 측정해 보면 첫 읽기가 맞은 경우(2/7)와 두 번째가 맞은 경우(4/7)가 갈려서, 규칙으로 정하면 오히려 틀린 쪽을 고르게 됩니다.
 
-`--no-verify` 로 한 실행만 끌 수 있고, 설정 창에서도 끌 수 있습니다(`SettingsStore.verifyRead`, 기본 `true`).
+`--no-verify` 로 한 실행만 끌 수 있습니다(설정 스위치는 없고 기본값은 켜짐).
 
 ## Apple Intelligence가 꺼져 있을 때
 
