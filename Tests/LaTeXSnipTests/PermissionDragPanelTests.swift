@@ -25,7 +25,11 @@ final class PermissionDragPanelTests: XCTestCase {
 
         let texts = allText(in: panel.contentView)
         XCTAssertTrue(texts.contains { $0.contains("끌어다") }, "the drag hint is shown below the row: \(texts)")
-        XCTAssertTrue(texts.contains { $0 == "화면 기록" }, "the group header matches the settings pane: \(texts)")
+        XCTAssertTrue(texts.contains { $0.contains("켠 뒤에는 다시 시작") }, "the hint also says a restart is needed: \(texts)")
+        XCTAssertTrue(allViews(in: panel.contentView).contains { $0 is NSSwitch },
+                      "the row shows the same switch as the settings list")
+        XCTAssertTrue(buttonTitles(in: panel.contentView).contains("다시 시작"),
+                      "a restart button finishes the flow: \(buttonTitles(in: panel.contentView))")
         XCTAssertTrue(texts.contains { $0.contains("LaTeXSnip") }, "the app name is shown")
     }
 
@@ -43,35 +47,45 @@ final class PermissionDragPanelTests: XCTestCase {
     }
 
 
-    /// 설정 창 오른쪽 아래에 붙고(목록 쪽), 자리가 없으면 옆으로, 그리고 항상 화면 안으로.
-    func testThePanelSitsBelowTheSettingsWindow() {
+    /// 설정 창 **바로 아래**에 같은 폭으로 붙는다 — 창과 이어져 보이게.
+    func testThePanelSitsDirectlyBelowWithTheSameWidth() {
         let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
         let settings = NSRect(x: 100, y: 400, width: 740, height: 480)
         let origin = PermissionDragPanel.placement(near: settings,
-                                                   panel: NSSize(width: 268, height: 96),
+                                                   panel: NSSize(width: 740, height: PermissionDragPanel.panelHeight),
                                                    screen: screen)
-        XCTAssertEqual(origin.x, 100 + 740 - 268 - 24, "right edge is inset 24pt from the window")
-        XCTAssertEqual(origin.y, 400 - 96 - 12, "hangs 12pt below the window")
+        XCTAssertEqual(origin.x, settings.minX, "the edges line up with the settings window")
+        XCTAssertEqual(origin.y, 400 - PermissionDragPanel.panelHeight - 12, "hangs 12pt below it")
     }
 
-    func testThePanelMovesToTheSideWhenThereIsNoRoomBelow() {
+    /// 폭이 더 좁으면 오른쪽(목록 쪽)에 맞춘다.
+    func testANarrowerPanelHugsTheRightEdge() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let settings = NSRect(x: 100, y: 400, width: 740, height: 480)
+        let origin = PermissionDragPanel.placement(near: settings,
+                                                   panel: NSSize(width: 300, height: 118),
+                                                   screen: screen)
+        XCTAssertEqual(origin.x, 100 + 740 - 300 - 24)
+    }
+
+    /// 아래 자리가 없으면 창 위로 올린다.
+    func testThePanelGoesAboveWhenThereIsNoRoomBelow() {
         let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
         let settings = NSRect(x: 100, y: 40, width: 740, height: 600)
         let origin = PermissionDragPanel.placement(near: settings,
-                                                   panel: NSSize(width: 268, height: 96),
+                                                   panel: NSSize(width: 740, height: 118),
                                                    screen: screen)
-        XCTAssertEqual(origin.x, 100 + 740 + 12, "sits to the right of the window")
-        XCTAssertGreaterThanOrEqual(origin.y, screen.minY + 8)
+        XCTAssertEqual(origin.y, 40 + 600 + 12, "sits above the window")
     }
 
-    func testThePanelFallsBackToTheLeftAndStaysOnScreen() {
+    func testThePanelStaysOnScreen() {
         let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
         let settings = NSRect(x: 1250, y: 40, width: 740, height: 600)
         let origin = PermissionDragPanel.placement(near: settings,
-                                                   panel: NSSize(width: 268, height: 96),
+                                                   panel: NSSize(width: 740, height: 118),
                                                    screen: screen)
-        XCTAssertLessThanOrEqual(origin.x + 268, screen.maxX - 8, "never leaves the screen")
-        XCTAssertLessThanOrEqual(origin.y + 96, screen.maxY - 8)
+        XCTAssertLessThanOrEqual(origin.x + 740, screen.maxX - 8, "never leaves the screen")
+        XCTAssertLessThanOrEqual(origin.y + 118, screen.maxY - 8)
         XCTAssertGreaterThanOrEqual(origin.y, screen.minY + 8)
     }
 
@@ -82,6 +96,10 @@ final class PermissionDragPanelTests: XCTestCase {
         return view.subviews.reduce(into: [view]) { result, subview in
             result.append(contentsOf: allViews(in: subview))
         }
+    }
+
+    private func buttonTitles(in view: NSView?) -> [String] {
+        allViews(in: view).compactMap { ($0 as? NSButton)?.title }.filter { !$0.isEmpty }
     }
 
     private func allText(in view: NSView?) -> [String] {
