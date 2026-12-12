@@ -9,6 +9,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET_DIR="/Applications"
 APP_NAME="LaTeXSnip.app"
 BUNDLE_ID="dev.suhohan.LaTeXSnip"
+# 앱의 설정은 번들 도메인이 아니라 이 suite 에 저장된다(SettingsStore.suiteName).
+SETTINGS_SUITE="LaTeXSnip.settings"
 
 SOURCE=""
 if [ "$1" = "--app" ]; then SOURCE="$2"; fi
@@ -44,6 +46,13 @@ if [ ! -d "$WORK/$APP_NAME" ]; then
 fi
 
 echo "==> installing to $TARGET_DIR"
+# 설치한 zip 의 sha256 을 앱의 '설치된 자산 digest' 로 기록한다. 업데이터가
+# 설치할 때와 같은 상태가 되어, 수동 설치와 재발행이 겹칠 때 --update-check 가
+# 이미 설치한 빌드를 '새 빌드'로 다시 알리지 않는다(유령 업데이트 방지).
+SOURCE_DIGEST=""
+if [ -f "$SOURCE" ]; then
+  SOURCE_DIGEST="$(/usr/bin/shasum -a 256 "$SOURCE" | /usr/bin/awk '{print $1}')"
+fi
 /usr/bin/osascript -e "quit app id \"$BUNDLE_ID\"" >/dev/null 2>&1 || true
 /usr/bin/pkill -f "$TARGET_DIR/$APP_NAME/Contents/MacOS/LaTeXSnip" >/dev/null 2>&1 || true
 sleep 0.3
@@ -56,6 +65,11 @@ if /usr/bin/xattr -p com.apple.quarantine "$TARGET_DIR/$APP_NAME" >/dev/null 2>&
   echo "WARNING: quarantine still set"
 else
   echo "==> quarantine cleared"
+fi
+
+if [ -n "$SOURCE_DIGEST" ]; then
+  /usr/bin/defaults write "$SETTINGS_SUITE" updateInstalledDigest "$SOURCE_DIGEST"
+  echo "==> recorded installed asset digest: $(echo "$SOURCE_DIGEST" | /usr/bin/cut -c1-12)…"
 fi
 
 /usr/bin/open "$TARGET_DIR/$APP_NAME"
