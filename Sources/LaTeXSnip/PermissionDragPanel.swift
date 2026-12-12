@@ -18,6 +18,10 @@ public final class PermissionDragPanel: NSPanel {
 
     private var watcher: Timer?
     private var closeHandler: (() -> Void)?
+    /// 사용자가 패널을 직접 끌었으면 설정 창을 따라가지 않는다.
+    private var userMoved = false
+    /// 우리가 옮기는 중인지(이동 알림과 구분).
+    private var positioning = false
 
     private init() {
         let size = NSSize(width: 268, height: 96)
@@ -34,6 +38,7 @@ public final class PermissionDragPanel: NSPanel {
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         Brand.enforceDark(self)
+        delegate = self
 
         let panel = BrandPanelView()
         panel.translatesAutoresizingMaskIntoConstraints = false
@@ -95,7 +100,6 @@ public final class PermissionDragPanel: NSPanel {
         guard !ScreenCapture.isTrusted else { return }
         let panel = shared
         panel.closeHandler = onClosed
-        panel.positionNearSystemSettings()
         panel.orderFrontRegardless()
         panel.startWatching()
         Log.shared.write("permission-help: drag panel shown")
@@ -113,20 +117,48 @@ public final class PermissionDragPanel: NSPanel {
         PermissionDragPanel.dismiss()
     }
 
-    /// 시스템 설정 창이 보이면 그 바로 아래, 아니면 화면 가운데 위쪽에 둔다.
-    private func positionNearSystemSettings() {
+    /// 시스템 설정 창이 보이면 그 바로 아래(자리가 없으면 옆)에 붙고, 창이 움직이면
+    /// 따라간다. 설정 창이 아직 안 떴으면 잠시 뒤 다시 찾는다 — `open` 직후에는
+    /// 창이 없어서 한 번만 보고 위치를 정하면 항상 화면 위쪽에 떨어졌다.
+    private func followSystemSettings() {
+        guard !userMoved else { return }
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        var origin = NSPoint(x: screen.midX - frame.width / 2, y: screen.maxY - frame.height - 60)
-        if let settings = PermissionDragPanel.systemSettingsFrame() {
-            origin = NSPoint(x: settings.minX + 24, y: settings.minY - frame.height - 12)
+        guard let settings = PermissionDragPanel.systemSettingsFrame() else {
+            if !isVisible { return }
+            return
         }
-        origin.x = min(max(origin.x, screen.minX + 8), screen.maxX - frame.width - 8)
-        origin.y = min(max(origin.y, screen.minY + 8), screen.maxY - frame.height - 8)
+        let origin = PermissionDragPanel.placement(near: settings,
+                                                   panel: frame.size,
+                                                   screen: screen)
+        guard abs(origin.x - frame.minX) > 1 || abs(origin.y - frame.minY) > 1 else { return }
+        positioning = true
         setFrameOrigin(origin)
+        positioning = false
+    }
+
+    /// 순수 계산: 설정 창 아래에 왼쪽을 맞춰 두고, 아래 자리가 없으면 오른쪽,
+    /// 그것도 안 되면 왼쪽에 둔다. 마지막에 화면 안으로 밀어 넣는다.
+    static func placement(near settings: NSRect, panel: NSSize, screen: NSRect) -> NSPoint {
+        let gap: CGFloat = 12
+        let inset: CGFloat = 24
+        var origin = NSPoint(x: settings.minX + inset,
+                             y: settings.minY - panel.height - gap)
+        if origin.y < screen.minY + 8 {
+            origin = NSPoint(x: settings.maxX + gap,
+                             y: settings.maxY - panel.height - 40)
+        }
+        if origin.x + panel.width > screen.maxX - 8 {
+            let left = NSPoint(x: settings.minX - panel.width - gap,
+                               y: settings.maxY - panel.height - 40)
+            if left.x > screen.minX + 8 { origin = left }
+        }
+        origin.x = min(max(origin.x, screen.minX + 8), screen.maxX - panel.width - 8)
+        origin.y = min(max(origin.y, screen.minY + 8), screen.maxY - panel.height - 8)
+        return origin
     }
 
     /// 다른 앱(System Settings)의 창 위치는 공개 API 가 없어 창 목록에서 찾는다.
-    private static func systemSettingsFrame() -> NSRect? {
+    static func systemSettingsFrame() -> NSRect? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]] else { return nil }
         for window in list {
@@ -135,8 +167,8 @@ public final class PermissionDragPanel: NSPanel {
             guard let bounds = window[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
             let rect = NSRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0,
                               width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
-            // CGWindow 좌표는 화면 기준(top-left 원점)이라 AppKit 좌표로 뒤집는다.
-            let screenHeight = NSScreen.screens.first?.frame.height ?? 0
+            // CGWindow 좌표는 주 화면 기준(top-left 원점)이라 AppKit 좌표로 뒤집는다.
+            let screenHeight = NSScreen.screens.first?.frame.maxY ?? 0
             return NSRect(x: rect.minX, y: screenHeight - rect.maxY, width: rect.width, height: rect.height)
         }
         return nil
@@ -144,18 +176,29 @@ public final class PermissionDragPanel: NSPanel {
 
     private func startWatching() {
         stopWatching()
-        watcher = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        userMoved = false
+        followSystemSettings()
+        watcher = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
             if ScreenCapture.isTrusted {
                 Log.shared.write("permission-help: permission granted, closing panel")
                 PermissionDragPanel.dismiss()
+                return
             }
+            self.followSystemSettings()
         }
     }
 
     private func stopWatching() {
         watcher?.invalidate()
         watcher = nil
+    }
+}
+
+extension PermissionDragPanel: NSWindowDelegate {
+    public func windowDidMove(_ notification: Notification) {
+        guard !positioning else { return }
+        userMoved = true
     }
 }
 

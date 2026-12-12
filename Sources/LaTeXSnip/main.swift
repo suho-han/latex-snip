@@ -508,7 +508,10 @@ if arguments.contains("--demo-permission-help") {
     PermissionDragPanel.present()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
         let panel = PermissionDragPanel.shared
+        let settings = PermissionDragPanel.systemSettingsFrame()
         var note = "level=\(panel.level.rawValue) key=\(panel.canBecomeKey) visible=\(panel.isVisible) drag=\(PermissionDragPanel.dragFileURL.lastPathComponent)"
+        note += " origin=(\(Int(panel.frame.minX)),\(Int(panel.frame.minY)))"
+        note += " settings=" + (settings.map { "(\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width))x\(Int($0.height)))" } ?? "none")
         if let path = value(for: "--snapshot", in: arguments),
            let view = panel.contentView {
             let ok = writeViewSnapshot(view, to: path)

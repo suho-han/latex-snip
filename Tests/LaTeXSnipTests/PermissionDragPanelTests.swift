@@ -41,6 +41,40 @@ final class PermissionDragPanelTests: XCTestCase {
         XCTAssertTrue(icon is NSDraggingSource, "the icon starts a file drag")
     }
 
+
+    /// 설치 창을 기준으로 붙는 위치: 아래 → (자리 없으면) 오른쪽 → (그것도 안 되면) 왼쪽,
+    /// 그리고 항상 화면 안으로.
+    func testThePanelSitsBelowTheSettingsWindow() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let settings = NSRect(x: 100, y: 400, width: 740, height: 480)
+        let origin = PermissionDragPanel.placement(near: settings,
+                                                   panel: NSSize(width: 268, height: 96),
+                                                   screen: screen)
+        XCTAssertEqual(origin.x, 124, "left edge is inset 24pt from the window")
+        XCTAssertEqual(origin.y, 400 - 96 - 12, "hangs 12pt below the window")
+    }
+
+    func testThePanelMovesToTheSideWhenThereIsNoRoomBelow() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let settings = NSRect(x: 100, y: 40, width: 740, height: 600)
+        let origin = PermissionDragPanel.placement(near: settings,
+                                                   panel: NSSize(width: 268, height: 96),
+                                                   screen: screen)
+        XCTAssertEqual(origin.x, 100 + 740 + 12, "sits to the right of the window")
+        XCTAssertGreaterThanOrEqual(origin.y, screen.minY + 8)
+    }
+
+    func testThePanelFallsBackToTheLeftAndStaysOnScreen() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let settings = NSRect(x: 1250, y: 40, width: 740, height: 600)
+        let origin = PermissionDragPanel.placement(near: settings,
+                                                   panel: NSSize(width: 268, height: 96),
+                                                   screen: screen)
+        XCTAssertLessThanOrEqual(origin.x + 268, screen.maxX - 8, "never leaves the screen")
+        XCTAssertLessThanOrEqual(origin.y + 96, screen.maxY - 8)
+        XCTAssertGreaterThanOrEqual(origin.y, screen.minY + 8)
+    }
+
     // MARK: - helpers
 
     private func allViews(in view: NSView?) -> [NSView] {
