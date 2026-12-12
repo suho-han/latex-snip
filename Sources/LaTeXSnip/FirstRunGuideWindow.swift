@@ -39,7 +39,7 @@ public final class FirstRunGuideWindow: NSWindow {
         level = .floating
         Brand.enforceDark(self)
 
-        let panel = GuidePanelView()
+        let panel = BrandPanelView()
         panel.translatesAutoresizingMaskIntoConstraints = false
         let host = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 240))
         host.autoresizingMask = [.width, .height]
@@ -122,11 +122,12 @@ public final class FirstRunGuideWindow: NSWindow {
         guide.trusted = trusted
         guide.onPermission = onPermission
 
+        // 문구는 짧게: 단축키 한 줄 + 엔진 한 줄, 필요한 경고만 덧붙인다.
         var lines: [String] = []
-        lines.append("단축키 " + shortcut + " 로 화면을 고정하고, 두 번 클릭해 수식을 선택하세요.")
-        lines.append("인식 엔진: " + engine)
+        lines.append(shortcut + "  →  수식 선택 → LaTeX 복사")
+        lines.append("엔진: " + engine)
         if !trusted {
-            lines.append(permissionLine ?? "⚠️ 화면 기록 권한이 아직 없습니다. 아래 버튼으로 켠 뒤 앱을 다시 실행하세요.")
+            lines.append(permissionLine ?? "⚠️ 화면 기록 권한이 필요합니다 — 아래 버튼으로 켜세요")
         }
         if let hint {
             lines.append(hint)
@@ -195,14 +196,5 @@ public final class FirstRunGuideWindow: NSWindow {
     private func dismiss() {
         orderOut(nil)
         onPermission = nil
-    }
-}
-
-/// 브랜드 패널 배경만 그리는 컨테이너(창은 투명, 모서리는 여기서 그린다).
-private final class GuidePanelView: NSView {
-    override var isFlipped: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        Brand.drawPanel(in: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Brand.Metric.panelRadius)
     }
 }

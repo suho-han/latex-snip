@@ -3,13 +3,18 @@ import AppKit
 /// Process-level maintenance the menu and the settings window both need.
 public enum AppMaintenance {
 
+    /// 개인정보 보호 및 보안(화면 기록) 창을 연다. 권한이 아직 없으면 목록에 넣을
+    /// 수 있도록 앱 아이콘을 끌 수 있는 작은 도우미 창을 그 옆에 띄운다.
     public static func openPrivacySettings() {
         let urls = [
             "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
             "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture",
         ]
         for string in urls {
-            if let url = URL(string: string), NSWorkspace.shared.open(url) { return }
+            if let url = URL(string: string), NSWorkspace.shared.open(url) {
+                PermissionDragPanel.present()
+                return
+            }
         }
     }
 
@@ -268,7 +273,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.hasOnboarded = true
         let trusted = ScreenCapture.isTrusted
         let shortcut = HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers)
-        let engine = settings.backend.title + (settings.backend == .applemodel ? " (기기 안에서 처리, 네트워크 전송 없음)" : " (네트워크 사용)")
+        let engine = settings.backend.title + (settings.backend == .applemodel ? " · 기기 안에서 처리" : " · 네트워크 사용")
         let hint = AppleModelStatus.hint
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             FirstRunGuideWindow.present(trusted: trusted,

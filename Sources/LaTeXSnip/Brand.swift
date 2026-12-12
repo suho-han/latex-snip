@@ -205,6 +205,16 @@ public final class FlippedContainer: NSView {
     public override var isFlipped: Bool { true }
 }
 
+/// 투명 창 안에 그리는 브랜드 패널 배경(첫 실행 안내·권한 안내가 같이 쓴다).
+/// 창은 투명하고 모서리는 여기서 그리므로, 어떤 배경 위에도 같은 모양으로 뜼다.
+public final class BrandPanelView: NSView {
+    public override var isFlipped: Bool { true }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        Brand.drawPanel(in: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Brand.Metric.panelRadius)
+    }
+}
+
 /// 1-pixel separator that stays visible on the navy surface.
 public final class BrandHairline: NSView {
     public override var isFlipped: Bool { true }

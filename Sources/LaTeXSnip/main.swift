@@ -501,6 +501,25 @@ if arguments.contains("--demo-first-run") {
     app.run()
 }
 
+if arguments.contains("--demo-permission-help") {
+    // 화면 기록 권한을 켤 때 시스템 설정 옆에 뜨는 "끌어다 놓기" 도우미 창.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    PermissionDragPanel.present()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+        let panel = PermissionDragPanel.shared
+        var note = "level=\(panel.level.rawValue) key=\(panel.canBecomeKey) visible=\(panel.isVisible) drag=\(PermissionDragPanel.dragFileURL.lastPathComponent)"
+        if let path = value(for: "--snapshot", in: arguments),
+           let view = panel.contentView {
+            let ok = writeViewSnapshot(view, to: path)
+            note += ok ? " snapshot=\(path)" : " snapshot=failed"
+        }
+        printOut("demo-permission-help: " + note)
+        exit(0)
+    }
+    app.run()
+}
+
 if arguments.contains("--demo-ui") {
     // Smoke test for the UI surfaces a snip goes through: the selection hint
     // drawn on the frozen screen, the 변환/다시 선택/취소 bar, and the rendered

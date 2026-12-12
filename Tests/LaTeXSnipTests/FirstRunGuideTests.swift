@@ -22,8 +22,8 @@ final class FirstRunGuideTests: XCTestCase {
         XCTAssertEqual(guide.title, "LaTeXSnip 준비 완료")
         let texts = allText(in: guide.contentView)
         XCTAssertTrue(texts.contains { $0.contains("⇧⌘X") }, "the shortcut is explained")
-        XCTAssertTrue(texts.contains { $0.contains("화면 기록 권한이 아직 없습니다") },
-                      "the missing permission is explained")
+        XCTAssertTrue(texts.contains { $0.contains("화면 기록 권한이 필요합니다") },
+                      "the missing permission is explained: \(texts)")
         XCTAssertEqual(buttonTitles(in: guide.contentView), ["나중에", "권한 설정 열기"])
     }
 
@@ -65,7 +65,7 @@ final class FirstRunGuideTests: XCTestCase {
                                                 onPermission: { asked += 1 })
         XCTAssertEqual(buttonTitles(in: guide.contentView), ["나중에", "시작하기"])
         let texts = allText(in: guide.contentView)
-        XCTAssertFalse(texts.contains { $0.contains("화면 기록 권한이 아직 없습니다") })
+        XCTAssertFalse(texts.contains { $0.contains("화면 기록 권한이 필요합니다") })
         let start = try XCTUnwrap(button(named: "시작하기", in: guide.contentView))
         start.performClick(nil)
         XCTAssertEqual(asked, 0, "nothing to open when permission is already granted")
