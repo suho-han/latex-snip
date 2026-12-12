@@ -73,4 +73,24 @@ final class StatusMenuTests: XCTestCase {
         XCTAssertLessThanOrEqual(entry.displaySize.width, 240, "서브메뉴 폭 안에 들어와야 한다")
         XCTAssertIdentical(FormulaGlyph.prepared(row.formula ?? ""), entry, "같은 수식은 캐시에서 온다")
     }
+
+    /// 메뉴 맨 아래: 「재시작」이 「종료」 바로 위에 오고, 클릭이 각 동작으로 이어진다.
+    func testTheMenuEndsWithRestartAboveQuit() throws {
+        var calls: [String] = []
+        let rows = StatusMenuRow.appLifecycle(restart: { calls.append("restart") },
+                                              quit: { calls.append("quit") })
+        XCTAssertEqual(rows.map { $0.title }, ["재시작", "종료"], "restart comes right above quit")
+        XCTAssertEqual(rows[0].style, .muted)
+        XCTAssertNil(rows[0].trailing, "restart has no key chip")
+        XCTAssertEqual(rows[1].trailing, "\u{2318}Q")
+
+        let content = makeContent(rows: rows)
+        content.onHover = { _, _ in }
+        content.onChoose = { row, _ in row.onActivate?() }
+        let restart = try XCTUnwrap(content.interactiveRows.first)
+        restart.onChoose?(restart.row, restart)
+        let quit = try XCTUnwrap(content.interactiveRows.last)
+        quit.onChoose?(quit.row, quit)
+        XCTAssertEqual(calls, ["restart", "quit"], "a click runs that row's action")
+    }
 }

@@ -213,17 +213,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         ]
         if !ScreenCapture.isTrusted {
             system.append(StatusMenuRow(title: "화면 기록 권한 켜기",
-                                        subtitle: "시스템 설정에서 켠 뒤 다시 시작하세요",
+                                        subtitle: "시스템 설정에서 켠 뒤 재시작하세요",
                                         style: .danger,
                                         onActivate: { [weak self] in self?.permissionAction() }))
-            system.append(StatusMenuRow(title: "다시 시작",
-                                        onActivate: { [weak self] in self?.confirmPermissionAndRelaunch() }))
         }
         groups.append(system)
 
-        groups.append([
-            StatusMenuRow(title: "종료", trailing: "\u{2318}Q", style: .muted, onActivate: { NSApp.terminate(nil) }),
-        ])
+        // 앱 재시작·종료는 항상 같은 순서로 맨 아래에 둔다(재시작이 종료 위).
+        groups.append(StatusMenuRow.appLifecycle(
+            restart: { [weak self] in self?.restartAction() },
+            quit: { NSApp.terminate(nil) }))
         return groups
     }
 
@@ -386,6 +385,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func relaunch() {
         AppMaintenance.relaunch()
+    }
+
+    /// 메뉴의 「재시작」. 권한이 이미 전달됐으면 바로 다시 띄우고, 아직이면
+    /// 왜 필요한지(켠 뒤 다시 시작해야 반영된다)를 알려 준다.
+    @objc private func restartAction() {
+        confirmPermissionAndRelaunch()
     }
 
     @objc private func quitAction() {

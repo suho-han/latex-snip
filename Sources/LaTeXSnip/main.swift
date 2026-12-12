@@ -447,7 +447,7 @@ if arguments.contains("--demo-menu") {
         [StatusMenuRow(title: "최근 변환", badge: "3", submenu: historyRows),
          StatusMenuRow(title: "업데이트 확인", subtitle: "최신 상태입니다 (e6868fe)")],
         [StatusMenuRow(title: "설정", trailing: "\u{2318},")],
-        [StatusMenuRow(title: "종료", trailing: "\u{2318}Q", style: .muted)],
+        StatusMenuRow.appLifecycle(restart: {}, quit: {}),
     ]
     let content = StatusMenuContent(header: header, groups: groups,
                                     footer: "LaTeXSnip 0.1.0 · 단축키와 엔진은 설정에서 바꿉니다")

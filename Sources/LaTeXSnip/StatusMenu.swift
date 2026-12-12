@@ -44,6 +44,19 @@ struct StatusMenuRow {
     }
 }
 
+extension StatusMenuRow {
+    /// 메뉴 맨 아래 그룹: 앱을 다시 띄우는 「재시작」과 「종료」. 순서·모양을 한
+    /// 곳에서 만들고, 데모 렌더(--demo-menu)도 같은 행을 쓰므로 실제 메뉴와
+    /// 스크린샷이 갈라지지 않는다.
+    static func appLifecycle(restart: @escaping () -> Void,
+                             quit: @escaping () -> Void) -> [StatusMenuRow] {
+        [
+            StatusMenuRow(title: "재시작", style: .muted, onActivate: restart),
+            StatusMenuRow(title: "종료", trailing: "\u{2318}Q", style: .muted, onActivate: quit),
+        ]
+    }
+}
+
 /// Header of the panel: what the app does and the shortcut that does it.
 struct StatusMenuHeader {
     var title: String
