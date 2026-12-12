@@ -24,7 +24,8 @@ final class PermissionDragPanelTests: XCTestCase {
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
 
         let texts = allText(in: panel.contentView)
-        XCTAssertTrue(texts.contains { $0.contains("끌어다") }, "the drag hint is shown: \(texts)")
+        XCTAssertTrue(texts.contains { $0.contains("끌어다") }, "the drag hint is shown below the row: \(texts)")
+        XCTAssertTrue(texts.contains { $0 == "화면 기록" }, "the group header matches the settings pane: \(texts)")
         XCTAssertTrue(texts.contains { $0.contains("LaTeXSnip") }, "the app name is shown")
     }
 
@@ -42,15 +43,14 @@ final class PermissionDragPanelTests: XCTestCase {
     }
 
 
-    /// 설치 창을 기준으로 붙는 위치: 아래 → (자리 없으면) 오른쪽 → (그것도 안 되면) 왼쪽,
-    /// 그리고 항상 화면 안으로.
+    /// 설정 창 오른쪽 아래에 붙고(목록 쪽), 자리가 없으면 옆으로, 그리고 항상 화면 안으로.
     func testThePanelSitsBelowTheSettingsWindow() {
         let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
         let settings = NSRect(x: 100, y: 400, width: 740, height: 480)
         let origin = PermissionDragPanel.placement(near: settings,
                                                    panel: NSSize(width: 268, height: 96),
                                                    screen: screen)
-        XCTAssertEqual(origin.x, 124, "left edge is inset 24pt from the window")
+        XCTAssertEqual(origin.x, 100 + 740 - 268 - 24, "right edge is inset 24pt from the window")
         XCTAssertEqual(origin.y, 400 - 96 - 12, "hangs 12pt below the window")
     }
 

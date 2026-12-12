@@ -24,7 +24,7 @@ public final class PermissionDragPanel: NSPanel {
     private var positioning = false
 
     private init() {
-        let size = NSSize(width: 268, height: 96)
+        let size = PermissionDragPanel.panelSize
         super.init(contentRect: NSRect(origin: .zero, size: size),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered,
@@ -37,67 +37,128 @@ public final class PermissionDragPanel: NSPanel {
         isMovableByWindowBackground = true
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        Brand.enforceDark(self)
         delegate = self
 
-        let panel = BrandPanelView()
-        panel.translatesAutoresizingMaskIntoConstraints = false
+        // 시스템 설정 창과 같은 결: 창 배경 머티리얼 + 둥근 모서리 + 얇은 테두리.
+        let surface = NSVisualEffectView()
+        surface.material = .popover
+        surface.blendingMode = .behindWindow
+        surface.state = .active
+        surface.wantsLayer = true
+        surface.layer?.cornerRadius = 12
+        surface.layer?.masksToBounds = true
+        surface.layer?.borderWidth = 1
+        surface.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
+        surface.translatesAutoresizingMaskIntoConstraints = false
+
         let host = NSView(frame: NSRect(origin: .zero, size: size))
         host.autoresizingMask = [.width, .height]
-        host.addSubview(panel)
+        host.addSubview(surface)
         contentView = host
         NSLayoutConstraint.activate([
-            panel.leadingAnchor.constraint(equalTo: host.leadingAnchor),
-            panel.trailingAnchor.constraint(equalTo: host.trailingAnchor),
-            panel.topAnchor.constraint(equalTo: host.topAnchor),
-            panel.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+            surface.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+            surface.topAnchor.constraint(equalTo: host.topAnchor),
+            surface.bottomAnchor.constraint(equalTo: host.bottomAnchor),
         ])
+
+        // 설정 창의 묶음 머리글과 같은 모양: 작은 회색 제목 + 목록 상자.
+        let header = NSTextField(labelWithString: "화면 기록")
+        header.font = .systemFont(ofSize: 11, weight: .semibold)
+        header.textColor = .secondaryLabelColor
 
         let icon = AppDragIconView()
         icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.widthAnchor.constraint(equalToConstant: 52).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: 52).isActive = true
+        icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 24).isActive = true
 
-        let title = NSTextField(labelWithString: "LaTeXSnip")
-        title.font = Brand.Font.title(14)
-        title.textColor = Brand.text
-        let hint = NSTextField(wrappingLabelWithString: "이 아이콘을 오른쪽 목록으로\n끌어다 놓으세요")
-        hint.font = Brand.Font.caption(11)
-        hint.textColor = Brand.textMuted
-        hint.preferredMaxLayoutWidth = 168
+        let name = NSTextField(labelWithString: "LaTeXSnip")
+        name.font = .systemFont(ofSize: 13)
+        name.textColor = .labelColor
+        name.translatesAutoresizingMaskIntoConstraints = false
+        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let texts = NSStackView(views: [title, hint])
-        texts.orientation = .vertical
-        texts.alignment = .leading
-        texts.spacing = 2
+        // 목록 행의 스위치와 같은 모양(정보 표시용이라 켜지지 않는다).
+        let toggle = NSSwitch()
+        toggle.state = .off
+        toggle.isEnabled = false
+        toggle.translatesAutoresizingMaskIntoConstraints = false
 
-        let row = NSStackView(views: [icon, texts])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 12
-
-        let close = BrandButton(title: "✕", weight: .ghost, target: self, action: #selector(closePressed))
-        close.translatesAutoresizingMaskIntoConstraints = false
-
-        panel.addSubview(row)
-        panel.addSubview(close)
-        row.translatesAutoresizingMaskIntoConstraints = false
+        let rowContent = NSView()
+        rowContent.translatesAutoresizingMaskIntoConstraints = false
+        for view in [icon, name, toggle] { rowContent.addSubview(view) }
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
-            row.centerYAnchor.constraint(equalTo: panel.centerYAnchor),
-            row.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -8),
-            close.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -10),
-            close.topAnchor.constraint(equalTo: panel.topAnchor, constant: 8),
+            rowContent.heightAnchor.constraint(equalToConstant: 44),
+            icon.leadingAnchor.constraint(equalTo: rowContent.leadingAnchor, constant: 12),
+            icon.centerYAnchor.constraint(equalTo: rowContent.centerYAnchor),
+            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            name.centerYAnchor.constraint(equalTo: rowContent.centerYAnchor),
+            toggle.trailingAnchor.constraint(equalTo: rowContent.trailingAnchor, constant: -12),
+            toggle.centerYAnchor.constraint(equalTo: rowContent.centerYAnchor),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: toggle.leadingAnchor, constant: -8),
+        ])
+
+        let box = NSBox()
+        box.boxType = .custom
+        box.titlePosition = .noTitle
+        box.borderType = .noBorder
+        box.cornerRadius = 8
+        box.fillColor = .controlBackgroundColor
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(rowContent)
+        NSLayoutConstraint.activate([
+            rowContent.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+            rowContent.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+            rowContent.topAnchor.constraint(equalTo: box.topAnchor),
+            rowContent.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+        ])
+
+        // 안내 문구는 목록 상자 아래에 둔다.
+        let hint = NSTextField(wrappingLabelWithString: "이 아이콘을 목록으로 끌어다 놓으세요")
+        hint.font = .systemFont(ofSize: 11)
+        hint.textColor = .secondaryLabelColor
+        hint.preferredMaxLayoutWidth = size.width - 32
+
+        let stack = NSStackView(views: [header, box, hint])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.setCustomSpacing(4, after: header)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -14),
+            stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: surface.bottomAnchor, constant: -12),
+            box.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+
+        let close = NSButton(title: "", target: self, action: #selector(closePressed))
+        close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "닫기")
+        close.isBordered = false
+        close.contentTintColor = .secondaryLabelColor
+        close.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(close)
+        NSLayoutConstraint.activate([
+            close.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -8),
+            close.topAnchor.constraint(equalTo: surface.topAnchor, constant: 8),
+            close.widthAnchor.constraint(equalToConstant: 16),
+            close.heightAnchor.constraint(equalToConstant: 16),
         ])
     }
+
+    /// 창 크기(설정 창의 목록 행 + 아래 안내 문구가 들어가는 만큼).
+    static let panelSize = NSSize(width: 300, height: 122)
 
     public override var canBecomeKey: Bool { false }
     public override var canBecomeMain: Bool { false }
 
     /// 시스템 설정(개인정보 보호 및 보안)이 열린 뒤에 부른다. 이미 권한이 있으면
     /// 아무 것도 하지 않는다.
-    public static func present(onClosed: (() -> Void)? = nil) {
-        guard !ScreenCapture.isTrusted else { return }
+    public static func present(force: Bool = false, onClosed: (() -> Void)? = nil) {
+        // force: 데모/스냅샷용. 권한이 이미 있어도 패널을 띄워 자리를 확인한다.
+        guard force || !ScreenCapture.isTrusted else { return }
         let panel = shared
         panel.closeHandler = onClosed
         panel.orderFrontRegardless()
@@ -136,12 +197,13 @@ public final class PermissionDragPanel: NSPanel {
         positioning = false
     }
 
-    /// 순수 계산: 설정 창 아래에 왼쪽을 맞춰 두고, 아래 자리가 없으면 오른쪽,
-    /// 그것도 안 되면 왼쪽에 둔다. 마지막에 화면 안으로 밀어 넣는다.
+    /// 순수 계산: 설정 창 **오른쪽 아래**에 붙인다(목록이 있는 오른쪽 변에 맞춤).
+    /// 아래 자리가 없으면 창 오른쪽, 그것도 안 되면 왼쪽으로 옮기고, 마지막에 화면
+    /// 안으로 밀어 넣는다.
     static func placement(near settings: NSRect, panel: NSSize, screen: NSRect) -> NSPoint {
         let gap: CGFloat = 12
         let inset: CGFloat = 24
-        var origin = NSPoint(x: settings.minX + inset,
+        var origin = NSPoint(x: settings.maxX - panel.width - inset,
                              y: settings.minY - panel.height - gap)
         if origin.y < screen.minY + 8 {
             origin = NSPoint(x: settings.maxX + gap,
@@ -208,7 +270,8 @@ final class AppDragIconView: NSImageView, NSDraggingSource {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        image = NSApp.applicationIconImage ?? NSImage(named: NSImage.applicationIconName)
+        // 끌어다 놓는 대상과 같은 아이콘을 보여 준다(설치된 앱이면 앱 아이콘).
+        image = NSWorkspace.shared.icon(forFile: PermissionDragPanel.dragFileURL.path)
         imageScaling = .scaleProportionallyUpOrDown
         toolTip = "끌어다 놓기"
     }

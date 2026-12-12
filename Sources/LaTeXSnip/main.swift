@@ -505,7 +505,7 @@ if arguments.contains("--demo-permission-help") {
     // 화면 기록 권한을 켤 때 시스템 설정 옆에 뜨는 "끌어다 놓기" 도우미 창.
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    PermissionDragPanel.present()
+    PermissionDragPanel.present(force: arguments.contains("--force"))
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
         let panel = PermissionDragPanel.shared
         let settings = PermissionDragPanel.systemSettingsFrame()
@@ -518,7 +518,9 @@ if arguments.contains("--demo-permission-help") {
             note += ok ? " snapshot=\(path)" : " snapshot=failed"
         }
         printOut("demo-permission-help: " + note)
-        exit(0)
+        // 창을 눈으로 확인·드래그해 볼 수 있게 잠시 유지한다(--stay 초).
+        let stay = Double(value(for: "--stay", in: arguments) ?? "20") ?? 20
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, stay)) { exit(0) }
     }
     app.run()
 }
