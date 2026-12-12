@@ -20,6 +20,28 @@ final class FractionRemedyTests: XCTestCase {
                        "an unknown symbol means the half was misread")
     }
 
+    func testStructuralCommandsDoNotCountAgainstTheRebuild() {
+        // a rebuilt nested fraction repeats \frac, so counting the command
+        // itself made every three-bar rebuild look like it added content
+        XCTAssertTrue(FractionRemedy.shouldAdopt(rebuilt: "\\frac{\\frac{a}{b}}{\\frac{c}{d}}",
+                                                 whole: "\\frac{a}{d} = \\frac{b}{c}"))
+        XCTAssertFalse(FractionRemedy.shouldAdopt(rebuilt: "\\frac{\\frac{a}{b}}{\\overline{d}}",
+                                                  whole: "\\frac{a}{d} = \\frac{b}{c}"),
+                       "the c is gone, so the half was read wrong")
+        XCTAssertFalse(FractionRemedy.shouldAdopt(rebuilt: "\\frac{\\frac{a}{}}{\\frac{b}{c}}",
+                                                  whole: "\\frac{a}{d} = \\frac{b}{c}"),
+                       "an empty group is a broken reading")
+    }
+
+    func testOuterBarPrefersTheMiddleRule() {
+        let bars = [FractionRemedy.Bar(x0: 10, x1: 30, y: 10),
+                    FractionRemedy.Bar(x0: 10, x1: 34, y: 30),
+                    FractionRemedy.Bar(x0: 12, x1: 30, y: 50)]
+        XCTAssertEqual(FractionRemedy.outerBar(of: bars, middle: 32)?.y, 30)
+        XCTAssertEqual(FractionRemedy.outerBar(of: bars, middle: 12)?.y, 10,
+                       "with a middle at the top the nearer rule wins - the caller supplies the ink centre")
+    }
+
     func testBarsImagesAndOuterBar() throws {
         let url = URL(fileURLWithPath: "/tmp/fracbench/paper/nested-simple.png")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: url.path))

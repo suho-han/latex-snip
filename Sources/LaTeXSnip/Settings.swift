@@ -77,6 +77,8 @@ public final class SettingsStore {
         public static var upright: Bool?
         /// CLI-only: force the style (`\mathcal`/`\mathbb`) repair off (`--no-style-fix`).
         public static var style: Bool?
+        /// CLI-only: force the invented-bar removal off (`--no-delim-fix`).
+        public static var delim: Bool?
         /// CLI-only: point the release check at another feed (`--release-feed`).
         public static var updateFeedURL: String?
         /// CLI-only: `--update-apply` installs under this folder (`--install-dir`).
@@ -241,6 +243,9 @@ public final class SettingsStore {
 
     /// 그림에서 잃은 스타일(`\mathcal`/`\mathbb`)을 되살린다.
     public var styleFix: Bool { Overrides.style ?? true }
+
+    /// Drop a `\left| … \right|` pair the picture does not show.
+    public var delimFix: Bool { Overrides.delim ?? true }
 
     /// Set after the first-launch explanation has been shown once.
     public var hasOnboarded: Bool {

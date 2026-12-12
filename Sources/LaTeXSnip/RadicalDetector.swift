@@ -264,24 +264,9 @@ public enum RadicalDetector {
         return CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
     }
 
+    /// Ink-normalized gray pixels: a dark-mode capture is inverted, so every
+    /// threshold below may assume "dark pixels are ink".
     static func grayscale(of image: CGImage) -> [UInt8]? {
-        let width = image.width
-        let height = image.height
-        guard width > 0, height > 0 else { return nil }
-        var pixels = [UInt8](repeating: 255, count: width * height)
-        let ok = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(data: buffer.baseAddress,
-                                          width: width, height: height,
-                                          bitsPerComponent: 8, bytesPerRow: width,
-                                          space: CGColorSpaceCreateDeviceGray(),
-                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else {
-                return false
-            }
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        return ok ? pixels : nil
+        ImageInk.inkOnLight(image)?.pixels
     }
 }

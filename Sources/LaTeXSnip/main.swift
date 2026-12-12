@@ -59,6 +59,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
   LaTeXSnip --no-bold-fix      획 두께로 굵은 글씨 복구 끄기 (이 실행에만)
   LaTeXSnip --no-accent-fix    그림에 없는 악센트 제거 끄기 (이 실행에만)
+  LaTeXSnip --no-delim-fix     그림에 없는 세로 막대(`\\left|…\\right|`) 제거 끄기
   LaTeXSnip --frac-fix --tail-fix --nest-fix   각 교정 켜기 (기본값은 모두 켜짐)
   LaTeXSnip --scale <n>        읽기 전에 크롭을 n배 확대 (기본 2, 이 실행에만)
   LaTeXSnip --deadline <초>     모델 응답 데드라인 (기본 15초)
@@ -215,6 +216,42 @@ if let boldPath = value(for: "--bold-stats", in: arguments) {
     exit(0)
 }
 
+if let accentPath = value(for: "--accent-stats", in: arguments) {
+    guard let image = NSImage(contentsOfFile: accentPath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        printErr("이미지를 열 수 없습니다: \(accentPath)")
+        exit(2)
+    }
+    let latex = value(for: "--latex", in: arguments) ?? ""
+    var lines: [String] = []
+    if let components = AccentAdd.components(of: image) {
+        lines.append("components=\(components.count)")
+        for component in components.sorted(by: { $0.y0 < $1.y0 }) {
+            let shape = AccentAdd.shape(of: component)
+            lines.append("  \(component.x0)...\(component.x1) y\(component.y0)...\(component.y1) "
+                         + "w=\(component.width) h=\(component.height) "
+                         + "density=\(String(format: "%.2f", component.density)) "
+                         + "shape=\(shape?.rawValue ?? "-")")
+        }
+        if let marks = AccentAdd.marks(in: components) {
+            lines.append("marks=\(marks.count) " + marks.map { "\($0.1.rawValue)@\($0.0.x0)" }.joined(separator: " "))
+        } else {
+            lines.append("marks=nil")
+        }
+    }
+    if let components = AccentAdd.components(of: image) {
+        lines.append(contentsOf: AccentAdd.markTrace(components))
+    }
+    let runList = ImageTools.columnRuns(image)
+    lines.append("runs=\(runList.count) " + runList.map { "\($0.x0)...\($0.x1)y\($0.y0)...\($0.y1)" }.joined(separator: " "))
+    if !latex.isEmpty {
+        let tokens = StyleRepair.visualTokens(latex)
+        lines.append("tokens=\(tokens?.count.description ?? "nil")")
+        lines.append("added=\(AccentAdd.apply(latex: latex, around: image) ?? "-")")
+    }
+    printOut(lines.joined(separator: "\n"))
+    exit(0)
+}
+
 if let stylePath = value(for: "--style-stats", in: arguments) {
     guard let image = NSImage(contentsOfFile: stylePath)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
         printErr("이미지를 열 수 없습니다: \(stylePath)")
@@ -222,6 +259,22 @@ if let stylePath = value(for: "--style-stats", in: arguments) {
     }
     let runs = ImageTools.columnRuns(image)
     var lines = ["blocks=\(runs.count)"]
+    if let buffer = ImageInk.inkOnLight(image) {
+        var histogram = [Int](repeating: 0, count: 256)
+        for value in buffer.pixels { histogram[Int(value)] += 1 }
+        let mode = histogram.enumerated().max { $0.element < $1.element }?.offset ?? -1
+        let ink = buffer.pixels.reduce(0) { $0 + ($1 < 140 ? 1 : 0) }
+        let w = buffer.width, h = buffer.height
+        func inkCount(_ points: [(Int, Int)]) -> Int {
+            points.reduce(0) { $0 + (buffer.pixels[$1.1 * w + $1.0] < 140 ? 1 : 0) }
+        }
+        let leftCol = inkCount((0..<h).map { (0, $0) })
+        let rightCol = inkCount((0..<h).map { (w - 1, $0) })
+        let topRow = inkCount((0..<w).map { ($0, 0) })
+        let bottomRow = inkCount((0..<w).map { ($0, h - 1) })
+        lines.append("  buffer \(buffer.width)x\(buffer.height) background=\(mode) inkPixels=\(ink) "
+                     + "edges l\(leftCol) r\(rightCol) t\(topRow) b\(bottomRow)")
+    }
     for (index, run) in runs.enumerated() {
         guard let cells = ImageTools.glyphCells(image, box: run) else {
             lines.append("  \(index): x\(run.x0)...\(run.x1) y\(run.y0)...\(run.y1) no cells")
@@ -256,6 +309,10 @@ if arguments.contains("--no-bold-fix") {
 
 if arguments.contains("--no-upright-fix") {
     SettingsStore.Overrides.upright = false
+}
+
+if arguments.contains("--no-delim-fix") {
+    SettingsStore.Overrides.delim = false
 }
 
 if arguments.contains("--no-style-fix") {

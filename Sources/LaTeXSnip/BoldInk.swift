@@ -57,17 +57,10 @@ public enum BoldInk {
     }
 
     static func ink(from image: CGImage) -> Ink? {
-        let width = image.width
-        let height = image.height
-        guard width > 0, height > 0 else { return nil }
-        var pixels = [UInt8](repeating: 255, count: width * height)
-        guard let context = CGContext(data: &pixels, width: width, height: height,
-                                      bitsPerComponent: 8, bytesPerRow: width,
-                                      space: CGColorSpaceCreateDeviceGray(),
-                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let dark = pixels.map { $0 < 128 }
-        return Ink(width: width, height: height, dark: dark)
+        // polarity: a dark-mode capture is inverted here, so "dark = ink" holds
+        guard let buffer = ImageInk.inkOnLight(image) else { return nil }
+        let dark = buffer.pixels.map { $0 < 128 }
+        return Ink(width: buffer.width, height: buffer.height, dark: dark)
     }
 
     /// Two-pass chamfer distance from every ink pixel to the nearest background
@@ -292,12 +285,26 @@ public enum BoldInk {
         guard band.count >= 2 else { return band.map { ($0, false) } }
         var flagged = Set<Int>()
 
-        if let anchor = band.max(by: { $0.thickFraction < $1.thickFraction }),
-           anchor.thickFraction >= 0.10 {
+        // 절대 픽셀 기준은 렌더 크기에 따라 뒤집힌다: 18 pt 평범한 수식은 획이
+        // 3~5 px 라 "3 px 넘으면 굵다"가 참이 되고, 10 pt 굵은 글씨는 4 px 라
+        // 거짓이 된다. 그래서 두 조건을 **글자 높이에 견줘** 본다:
+        //  · 획의 두꺼운 심지가 몸통에 넓게 깔려 있고(두꺼운 비율 ≥ 0.10)
+        //  · 가장 두꺼운 획이 글자 높이의 16 % 를 넘는다
+        // (18 pt 평범: 0.29 / 0.15 → 아님, 18 pt 굵음: 0.42 / 0.23 → 굵음,
+        //  10 pt 굵음: 0.26 / 0.25 → 굵음, 10 pt 평범: 0.00 → 아님)
+        let heights = band.map { $0.height }.sorted()
+        let medianHeight = Double(heights[heights.count / 2])
+        let thickP75 = band.map { $0.thickFraction }.sorted()[min(band.count - 1, (band.count * 3) / 4)]
+        let widest = band.map { $0.strokeMax }.max() ?? 0
+        let widestShare = medianHeight > 0 ? widest / medianHeight : 0
+        if thickP75 >= 0.10, widestShare >= 0.20,
+           let anchor = band.max(by: { $0.thickFraction < $1.thickFraction }) {
             let level = anchor.strokeMax * 0.8
             for glyph in band where glyph.strokeMax >= level { flagged.insert(glyph.minX) }
         }
 
+        // 작은 렌더는 획이 2 px 라 두꺼운 심지가 생기지 않는다. 그때는 획/높이
+        // 비율이 크고 획 자체도 3 px 이상인 경우를 두 번째 닻으로 본다.
         let ratio: (Glyph) -> Double = { Double($0.strokeMax) / Double(max($0.height, 1)) }
         if let small = band.max(by: { ratio($0) < ratio($1) }),
            ratio(small) >= 0.28, small.strokeMax >= 3.5, small.thickFraction >= 0.03 {
@@ -322,6 +329,12 @@ public enum BoldInk {
         for glyph in all {
             let ratio = medianDensity > 0 ? glyph.density / medianDensity : 0
             _ = ratio
+            lines.append("  metric h=\(glyph.height) w=\(glyph.width) "
+                         + "swMax=\(String(format: "%.1f", glyph.strokeMax)) "
+                         + "sw=\(String(format: "%.1f", glyph.strokeMax / Double(max(1, glyph.height))))xH "
+                         + "thick=\(String(format: "%.2f", glyph.thickFraction)) "
+                         + "p75h=\(String(format: "%.2f", glyph.runP75 / Double(max(1, glyph.height))))xH "
+                         + "dens=\(String(format: "%.2f", glyph.density))")
             lines.append("  y=\(glyph.minY)-\(glyph.maxY) x=\(glyph.minX)-\(glyph.maxX) h=\(glyph.height) w=\(glyph.width) "
                          + "density=\(String(format: "%.3f", glyph.density)) "
                          + "ratio=\(String(format: "%.2f", ratio)) "

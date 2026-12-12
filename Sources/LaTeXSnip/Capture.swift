@@ -96,6 +96,8 @@ public enum ImageTools {
         let width = image.width
         let height = image.height
         guard width > 0, height > 0 else { return nil }
+        // the decorrelated read flips the picture exactly as it is, so this one
+        // keeps the raw buffer instead of the ink-normalized one
         var pixels = [UInt8](repeating: 255, count: width * height)
         guard let context = CGContext(data: &pixels, width: width, height: height,
                                       bitsPerComponent: 8, bytesPerRow: width,
@@ -121,14 +123,9 @@ public enum ImageTools {
         let width = image.width
         let height = image.height
         guard width > 0, height > 0 else { return [] }
-        var pixels = [UInt8](repeating: 255, count: width * height)
-        guard let context = CGContext(data: &pixels, width: width, height: height,
-                                      bitsPerComponent: 8, bytesPerRow: width,
-                                      space: CGColorSpaceCreateDeviceGray(),
-                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return [] }
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // polarity: dark-mode ink is normalized to dark-on-light here
+        guard let buffer = ImageInk.inkOnLight(image) else { return [] }
+        let pixels = buffer.pixels
         var inkInColumn = [Bool](repeating: false, count: width)
         for y in 0..<height {
             for x in 0..<width where pixels[y * width + x] < 140 {
@@ -170,14 +167,9 @@ public enum ImageTools {
         let width = image.width
         let height = image.height
         guard width > 8, height > 8 else { return nil }
-        var pixels = [UInt8](repeating: 255, count: width * height)
-        guard let context = CGContext(data: &pixels, width: width, height: height,
-                                      bitsPerComponent: 8, bytesPerRow: width,
-                                      space: CGColorSpaceCreateDeviceGray(),
-                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // polarity: dark-mode ink is normalized to dark-on-light here
+        guard let buffer = ImageInk.inkOnLight(image) else { return nil }
+        let pixels = buffer.pixels
         func dark(_ x: Int, _ y: Int) -> Bool {
             x >= 0 && x < width && y >= 0 && y < height && pixels[y * width + x] < 140
         }
@@ -314,14 +306,9 @@ public enum ImageTools {
         let width = image.width
         let height = image.height
         guard width > 2, height > 2 else { return [] }
-        var pixels = [UInt8](repeating: 255, count: width * height)
-        guard let context = CGContext(data: &pixels, width: width, height: height,
-                                      bitsPerComponent: 8, bytesPerRow: width,
-                                      space: CGColorSpaceCreateDeviceGray(),
-                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return [] }
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // polarity: dark-mode ink is normalized to dark-on-light here
+        guard let buffer = ImageInk.inkOnLight(image) else { return [] }
+        let pixels = buffer.pixels
         let top = max(0, min(height - 1, belowRow + 1))
         var inked = [Bool](repeating: false, count: width)
         for x in 0..<width {
@@ -362,14 +349,9 @@ public enum ImageTools {
         let width = image.width
         let height = image.height
         guard width > 4, height > 4 else { return nil }
-        var pixels = [UInt8](repeating: 255, count: width * height)
-        guard let context = CGContext(data: &pixels, width: width, height: height,
-                                      bitsPerComponent: 8, bytesPerRow: width,
-                                      space: CGColorSpaceCreateDeviceGray(),
-                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // polarity: dark-mode ink is normalized to dark-on-light here
+        guard let buffer = ImageInk.inkOnLight(image) else { return nil }
+        let pixels = buffer.pixels
         func dark(_ x: Int, _ y: Int) -> Bool {
             x >= 0 && x < width && y >= 0 && y < height && pixels[y * width + x] < 140
         }

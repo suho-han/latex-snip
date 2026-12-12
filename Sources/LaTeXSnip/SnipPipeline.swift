@@ -111,6 +111,14 @@ public enum SnipPipeline {
                 Log.shared.write("accent: dropped a mark the picture does not show")
                 latex = repaired
             }
+            // the opposite loss: a mark the picture shows and the reading dropped
+            if let added = AccentAdd.apply(latex: latex, around: image) {
+                latex = added
+            }
+        }
+        if SettingsStore.shared.delimFix, let undelimited = DelimiterInk.drop(latex: latex, around: image) {
+            Log.shared.write("delim: dropped a bar pair the picture does not show")
+            latex = undelimited
         }
         if SettingsStore.shared.boldFix {
             let repaired = BoldWrap.wrap(latex: latex, around: image)
@@ -206,7 +214,7 @@ public enum SnipPipeline {
                                 recognizer: LatexRecognizing) async -> String {
         guard whole.contains("\\frac") else { return whole }
         let bars = FractionRemedy.bars(in: image)
-        guard let outer = FractionRemedy.outerBar(of: bars),
+        guard let outer = FractionRemedy.outerBar(of: bars, middle: FractionRemedy.inkMiddle(in: image)),
               let regions = FractionRemedy.regions(for: outer, in: image),
               let numeratorCrop = image.cropping(to: regions.numerator),
               let denominatorCrop = image.cropping(to: regions.denominator) else {
@@ -220,7 +228,7 @@ public enum SnipPipeline {
         // is read and the one that keeps the most of the picture wins.
         var candidates: [(latex: String, tokens: Int)] = []
         var rejected: [String] = []
-        for factor in [max(3, scale), 4] {
+        for factor in [max(3, scale), 4, 5] {
             guard let numerator = try? await read(numeratorCrop, scale: factor, inverted: false, recognizer: recognizer),
                   let denominator = try? await read(denominatorCrop, scale: factor, inverted: false, recognizer: recognizer) else {
                 continue

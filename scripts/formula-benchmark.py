@@ -309,36 +309,45 @@ def diff_against(truth: list[str], got: list[str]) -> str:
             f"got {' '.join(got[lo:i + 3])!r} (truth {len(truth)} atoms, got {len(got)})")
 
 
-def invented_bold(repeat: int) -> int:
+def invented_bold(repeat: int, variants: list[str]) -> int:
     """Cases whose reading gained a \\mathbf the ground truth does not have.
 
     The bold repair decides from stroke widths, so this is the check that it
-    never invents emphasis on an ordinary formula. Any hit is a defect.
+    never invents emphasis on an ordinary formula. Any hit is a defect. Every
+    variant is checked: the repair used to compare strokes against absolute
+    pixel widths and a plain 18 pt render (large) was read as bold.
     """
-    bad = []
-    checked = 0
-    for name, category, latex in CASES:
-        if "\\mathbf" in latex or "\\boldsymbol" in latex:
-            continue            # truth is bold already, adding it is not a defect
-        png = render(name, latex, "paper", VARIANTS["paper"])
-        if not png:
-            continue
-        checked += 1
-        for _ in range(repeat):
-            got, _note = recognise(png)
-            if "\\mathbf" in got or "\\boldsymbol" in got:
-                bad.append((name, got))
-                break
-    print(f"invented bold: {len(bad)} of {checked} plain cases (x{repeat} runs each)")
-    for name, got in bad:
-        print(f"  {name}: {got}")
-    return len(bad)
+    total_bad = 0
+    for variant in variants:
+        bad = []
+        checked = 0
+        for name, category, latex in CASES:
+            if "\\mathbf" in latex or "\\boldsymbol" in latex:
+                continue            # truth is bold already, adding it is not a defect
+            png = render(name, latex, variant, VARIANTS[variant])
+            if not png:
+                continue
+            checked += 1
+            for _ in range(repeat):
+                got, _note = recognise(png)
+                if "\\mathbf" in got or "\\boldsymbol" in got:
+                    bad.append((name, got))
+                    break
+        print(f"invented bold [{variant}]: {len(bad)} of {checked} plain cases (x{repeat} runs each)")
+        for name, got in bad:
+            print(f"  {name}: {got}")
+        total_bad += len(bad)
+    return total_bad
 
 
 def main() -> None:
     if sys.argv[1:2] == ["--invented-bold"]:
-        repeat = int(sys.argv[2]) if len(sys.argv) > 2 else 2
-        raise SystemExit(1 if invented_bold(repeat) else 0)
+        rest = sys.argv[2:]
+        repeat = 2
+        if rest and rest[0].isdigit():
+            repeat = int(rest[0])
+        picked = rest[rest.index("--variants") + 1].split(",") if "--variants" in rest else list(VARIANTS)
+        raise SystemExit(1 if invented_bold(repeat, picked) else 0)
     variants = sys.argv[sys.argv.index("--variants") + 1].split(",") if "--variants" in sys.argv else ["paper"]
     only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
 

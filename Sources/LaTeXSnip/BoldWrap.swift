@@ -252,9 +252,13 @@ public enum BoldWrap {
             let glyph = flag.glyph
             let slots = median > 0 ? Double(glyph.width) / Double(median) : 0
             let symbol = index < symbols.count ? symbols[index].text : "?"
-            lines.append(String(format: "  #%d x=%d w=%d slots=%.2f bold=%@ symbol=%@",
-                                index, glyph.minX, glyph.width, slots,
-                                flag.bold ? "Y" : "n", symbol))
+            lines.append(String(format: "  #%d x=%d w=%d h=%d slots=%.2f bold=%@ symbol=%@ sw=%.2fxH swpx=%.1f thick=%.2f p75=%.2fxH",
+                                index, glyph.minX, glyph.width, glyph.height, slots,
+                                flag.bold ? "Y" : "n", symbol,
+                                glyph.strokeMax / Double(max(1, glyph.height)),
+                                glyph.strokeMax,
+                                glyph.thickFraction,
+                                glyph.runP75 / Double(max(1, glyph.height))))
         }
         return lines.joined(separator: "\n")
     }
