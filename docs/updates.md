@@ -56,6 +56,7 @@
 - 설치본은 자기를 빌드한 커밋(`LaTeXSnipSourceCommit`)과 릴리스 태그(`LaTeXSnipReleaseTag`)를 들고 있다. `--update-check` 가 둘 다 보여 준다.
 - 로그: `~/Library/Logs/LaTeXSnip.log` 에 `update: check state=… current=… latest=… canApply=…` 한 줄과 교체 스크립트 경로가 남는다. 설정 ▸ **고급** ▸ **로그 열기** 로 연다.
 - 메뉴 막대: 새 릴리스가 있으면 "업데이트 설치 — 새 버전 0.2.0 이 있습니다" 항목이 생긴다. 없으면 "업데이트 확인" 에 마지막 결과가 붙는다.
+- **릴리스 노트는 읽기 전용이다.** 설정 ▸ **업데이트** 가 마지막으로 확인한 릴리스의 노트(`releases/latest` 의 `body`, Atom 피드에서는 `<content>`)를 그대로 보여 준다 — 선택·복사만 되고 앱 안에서 고칠 수 없다. 같은 카드의 **GitHub 저장소** 버튼이 저장소 페이지를 열고, 주소는 피드에서 나온다(포크 빌드는 자기 저장소). 고급 ▸ **릴리스 피드** 도 같은 이유로 고정값이다 — 다른 피드로 시험하려면 `LaTeXSnip --release-feed <url>` 로 실행한다.
 
 ### 릴리스 만들기
 

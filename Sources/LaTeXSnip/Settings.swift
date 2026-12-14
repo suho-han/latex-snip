@@ -110,6 +110,7 @@ public final class SettingsStore {
         static let updateIntervalMinutes = "updateIntervalMinutes"
         static let updateLastSummary = "updateLastSummary"
         static let updateLastUserSummary = "updateLastUserSummary"
+        static let updateLastNotes = "updateLastNotes"
         static let updateLastCheckedAt = "updateLastCheckedAt"
     }
 
@@ -378,6 +379,13 @@ public final class SettingsStore {
             defaults.set(SettingsStore.updateChannel, forKey: Key.updateChannel)
             defaults.set(newValue, forKey: Key.updateLastUserSummary)
         }
+    }
+
+    /// The newest release's notes as the release published them. Shown
+    /// read-only in settings; nothing in the app ever edits this text.
+    public var updateLastNotes: String {
+        get { defaults.string(forKey: Key.updateLastNotes) ?? "" }
+        set { defaults.set(newValue, forKey: Key.updateLastNotes) }
     }
 
     public var updateLastCheckedAt: Date? {

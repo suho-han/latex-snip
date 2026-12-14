@@ -51,7 +51,7 @@ The menu, the settings, the engines and the behavior table are in **[docs/usage.
 ## Updates
 
 Every 6 hours the app checks for a newer release itself, downloads it, verifies the signature, version and checksum, and swaps it in.
-You can check right away from the menu ▸ **Check for updates**. The full rules are in **[docs/updates.en.md](docs/updates.en.md)**.
+You can check right away from the menu ▸ **Check for updates**. Settings ▸ **Updates** shows the newest release's notes read-only, and the **GitHub repository** button next to them opens the repository page. The full rules are in **[docs/updates.en.md](docs/updates.en.md)**.
 
 ## When screen recording keeps being asked for
 

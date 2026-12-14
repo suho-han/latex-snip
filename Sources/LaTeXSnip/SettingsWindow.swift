@@ -61,6 +61,12 @@ final class SettingsWindowController: NSWindowController {
         contentController?.setAdvancedVisible(true)
     }
 
+    /// Demo harness hook (--demo-settings --notes-file <path>): renders the
+    /// notes box with given text so a snapshot needs no live release check.
+    func showReleaseNotesForDemo(_ text: String) {
+        contentController?.setDemoReleaseNotes(text)
+    }
+
     /// Demo harness hook (--demo-settings --set scale=off).
     func setSwitch(key: String, on: Bool) {
         contentController?.setSwitch(key: key, on: on)
@@ -73,6 +79,9 @@ final class SettingsWindowController: NSWindowController {
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
+        // The window is reused: a check may have run while it was closed, so the
+        // notes and the last result are re-read as it opens.
+        contentController?.refreshForDisplay()
         window?.center()
         window?.makeKeyAndOrderFront(sender)
         NSApp.activate(ignoringOtherApps: true)
@@ -105,7 +114,8 @@ final class SettingsViewController: NSViewController {
     private let promptArea = BrandTextArea(height: 128)
     private let recorder = BrandHotKeyRecorder()
     private let statusLabel = NSTextField(labelWithString: "")
-    private let updateFeedField = NSTextField()
+    private let updateFeedLabel = BrandValueLabel()
+    private let releaseNotesView = BrandNotesView(height: 100)
     private let updateCheckCheck = BrandSwitch(title: "새 버전이 있는지 주기적으로 확인",
                                                subtitle: "새 버전이 있으면 메뉴에서 알려드립니다")
     private let updateApplyCheck = BrandSwitch(title: "새 버전 자동 적용",
@@ -118,6 +128,12 @@ final class SettingsViewController: NSViewController {
     /// Minutes; index-matched with the popup titles below.
     private let updateIntervals = [1, 15, 60, 360, 1440]
     private let updateIntervalTitles = ["1분", "15분", "1시간", "6시간", "1일"]
+
+    /// Where the 「GitHub 저장소」 button sends the browser; a test swaps this.
+    var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Snapshot-only override: shows notes the harness supplied instead of the
+    /// ones a real check stored (so a screenshot needs no live check).
+    private var demoReleaseNotes: String?
 
     private var apiKeyRow: NSView?
     private var advancedTitleView: NSView?
@@ -415,21 +431,36 @@ final class SettingsViewController: NSViewController {
         updateStatusLabel.preferredMaxLayoutWidth = 560
 
         let checkNowButton = BrandButton(title: "지금 확인", weight: .secondary, target: self, action: #selector(checkUpdateNow))
-        let updateButtonRow = NSStackView(views: [checkNowButton])
+        let githubButton = BrandButton(title: "GitHub 저장소", weight: .secondary, target: self, action: #selector(openRepository))
+        let updateButtonRow = NSStackView(views: [checkNowButton, githubButton])
         updateButtonRow.orientation = .horizontal
+        updateButtonRow.spacing = 8
         updateButtonRow.alignment = .centerY
+
+        // 릴리스 노트: 릴리스가 게시한 그대로 보여 주기만 한다(선택·복사만 가능).
+        // 이 창에서 고칠 수 있으면 “무엇이 바뀌었는지”가 앱의 기록이 아니게 된다.
+        releaseNotesView.placeholder = "아직 릴리스 노트를 받지 않았습니다 — 「지금 확인」을 누르면 최신 릴리스 노트를 가져옵니다."
+        let notesTitle = titleLabel("릴리스 노트", font: Brand.Font.section(), color: Brand.textFaint)
+        let notesHint = BrandHintLabel("릴리스가 게시한 글을 그대로 보여 줍니다 — 읽고 복사만 할 수 있습니다. 새 버전을 확인하면 갱신됩니다.")
 
         let updateRows: [NSView] = [
             updateCheckCheck,
             horizontalRow(label: "확인 주기", control: updateIntervalPopup, stretch: false),
             updateApplyCheck,
             updateStatusLabel,
+            notesTitle,
+            releaseNotesView,
+            notesHint,
             rowContainer(updateButtonRow),
         ]
 
         // 고급(개발자): 기본 화면에는 나오지 않고 아래 "고급" 버튼으로 연다.
-        updateFeedField.translatesAutoresizingMaskIntoConstraints = false
-        let feedBox = fieldBox(updateFeedField, placeholder: "비우면 GitHub 최신 릴리스")
+        // 릴리스 피드는 고정값이다 — 사용자가 주소를 잘못 넣으면 업데이트가
+        // 엉뚱한 곳을 보게 되므로, 화면에는 보여 주기만 하고 고칠 수 없다
+        // (시험은 실행 단위 override 인 `--release-feed` 로만 한다).
+        updateFeedLabel.translatesAutoresizingMaskIntoConstraints = false
+        updateFeedLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let feedRow = horizontalRow(label: "릴리스 피드", control: updateFeedLabel)
 
         let logButton = BrandButton(title: "로그 열기", weight: .ghost, target: self, action: #selector(openLog))
         let resetPermissionButton = BrandButton(title: "권한 초기화", weight: .ghost, target: self, action: #selector(resetPermission))
@@ -453,7 +484,8 @@ final class SettingsViewController: NSViewController {
             fieldRow("모델", modelBox),
             fieldRow("Base URL", baseURLBox),
             divider(),
-            fieldRow("릴리스 피드", feedBox),
+            feedRow,
+            BrandHintLabel("고정값입니다 — 다른 피드로 시험할 때는 `LaTeXSnip --release-feed <url>` 로 실행합니다."),
             divider(),
             rowContainer(tools),
         ])
@@ -648,8 +680,7 @@ final class SettingsViewController: NSViewController {
         promptArea.string = settings.prompt
         recorder.keyCode = settings.hotKeyCode
         recorder.modifiers = settings.hotKeyModifiers
-        updateFeedField.placeholderString = ReleaseFeed.defaultURL
-        updateFeedField.stringValue = settings.updateFeedURL == ReleaseFeed.defaultURL ? "" : settings.updateFeedURL
+        updateFeedLabel.stringValue = settings.updateFeedURL
         updateIntervalPopup.selectItem(at: updateIntervals.firstIndex(of: settings.updateIntervalMinutes) ?? 3)
         updateCheckCheck.state = settings.updateAutoCheck ? .on : .off
         updateApplyCheck.state = settings.updateAutoApply ? .on : .off
@@ -681,12 +712,24 @@ final class SettingsViewController: NSViewController {
             text += " · " + formatter.string(from: checked) + " 확인"
         }
         updateStatusLabel.stringValue = text
+        showReleaseNotes()
+    }
+
+    /// The notes come from the release (stored by the last check), never from
+    /// this window: the view is read-only.
+    private func showReleaseNotes() {
+        releaseNotesView.string = demoReleaseNotes ?? settings.updateLastNotes
+    }
+
+    /// Re-reads what a check wrote (summary, release notes) as the window opens.
+    func refreshForDisplay() {
+        updateUpdateStatus()
     }
 
     /// Persists just the update fields (the "지금 확인" button must not close
     /// the window the way Save does).
     private func saveUpdateFields() {
-        settings.updateFeedURL = updateFeedField.stringValue.trimmingCharacters(in: .whitespaces)
+        // 릴리스 피드는 읽기 전용이라 저장하지 않는다(주소는 --release-feed 로만 바뀐다).
         settings.updateAutoCheck = updateCheckCheck.state == .on
         settings.updateAutoApply = updateApplyCheck.state == .on
         let index = max(0, min(updateIntervalPopup.indexOfSelectedItem, updateIntervals.count - 1))
@@ -768,6 +811,31 @@ final class SettingsViewController: NSViewController {
 
     @objc private func openLog() {
         NSWorkspace.shared.open(Log.shared.fileURL)
+    }
+
+    // MARK: - Repository link
+
+    /// The repository the release channel points at (a fork build links to its
+    /// own repository, not to this project).
+    var repositoryURL: String {
+        let fromFeed = ReleaseFeed.repositoryURL(forAPI: settings.updateFeedURL)
+        return fromFeed.isEmpty ? ReleaseFeed.defaultRepositoryURL : fromFeed
+    }
+
+    @objc private func openRepository() { openRepositoryForTesting() }
+
+    /// Same path the button takes, so a test can check the address without a
+    /// browser window.
+    func openRepositoryForTesting() {
+        guard let url = URL(string: repositoryURL) else { return }
+        openURL(url)
+        Log.shared.write("settings: opened the repository \(repositoryURL)")
+    }
+
+    /// Snapshot harness hook (`--demo-settings --notes-file <path>`).
+    func setDemoReleaseNotes(_ text: String) {
+        demoReleaseNotes = text
+        showReleaseNotes()
     }
 
     @objc private func resetPermission() {

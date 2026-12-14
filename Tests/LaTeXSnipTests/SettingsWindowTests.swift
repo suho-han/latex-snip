@@ -49,8 +49,63 @@ final class SettingsWindowTests: XCTestCase {
 
         let fieldValues = views.compactMap { ($0 as? NSTextField)?.stringValue }
         XCTAssertTrue(fieldValues.contains("http://127.0.0.1:9/latest.json"), "feed override is shown: \(fieldValues)")
+        // 릴리스 피드는 보여 주기만 한다: 주소를 고칠 수 있는 필드가 있으면 안 된다.
+        let feedFields = views.compactMap { $0 as? NSTextField }
+            .filter { $0.stringValue == "http://127.0.0.1:9/latest.json" }
+        XCTAssertFalse(feedFields.isEmpty, "the feed address is displayed")
+        XCTAssertTrue(feedFields.allSatisfy { !$0.isEditable }, "nobody can type over the feed address")
+        let notesBoxes = views.compactMap { $0 as? BrandNotesView }
+        XCTAssertEqual(notesBoxes.count, 1, "the update card has a release-notes box")
+        XCTAssertTrue(notesBoxes.first?.textView.string.contains("아직 릴리스 노트") == true,
+                      "an unchecked app says it is waiting: \(notesBoxes.first?.textView.string ?? "none")")
         let popups = views.compactMap { $0 as? NSPopUpButton }
         XCTAssertTrue(popups.contains { $0.titleOfSelectedItem == "1시간" }, "interval popup shows the saved value")
+    }
+
+    /// 릴리스 노트는 릴리스가 게시한 글을 그대로 보여 주는 상자다 — 고칠 수 없다.
+    func testReleaseNotesAreShownReadOnly() throws {
+        _ = NSApplication.shared
+        let suite = "latexsnip.tests." + UUID().uuidString
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(suite: suite)
+        store.updateLastNotes = "## 0.2.0\n- 첫 줄\n- 둘째 줄"
+
+        let controller = SettingsViewController(settings: store)
+        controller.loadViewIfNeeded()
+        let boxes = allViews(in: controller.view).compactMap { $0 as? BrandNotesView }
+        XCTAssertEqual(boxes.count, 1, "one release-notes box")
+        let box = try XCTUnwrap(boxes.first)
+        XCTAssertFalse(box.textView.isEditable, "the notes cannot be edited")
+        XCTAssertTrue(box.textView.isSelectable, "they can still be selected and copied")
+        XCTAssertTrue(box.textView.string.contains("첫 줄"), "the notes are on screen: \(box.textView.string)")
+        XCTAssertFalse(box.textView.string.contains("아직 릴리스 노트"), "no placeholder once notes exist")
+
+        // 저장해도 노트는 그대로다(화면은 릴리스의 기록을 쓰기만 한다).
+        controller.saveForTesting()
+        XCTAssertEqual(store.updateLastNotes, "## 0.2.0\n- 첫 줄\n- 둘째 줄", "saving cannot change the notes")
+    }
+
+    /// 「GitHub 저장소」 는 피드가 말하는 저장소를 연다(포크 빌드는 자기 저장소).
+    func testTheGitHubButtonOpensTheRepository() throws {
+        _ = NSApplication.shared
+        let suite = "latexsnip.tests." + UUID().uuidString
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(suite: suite)
+
+        let controller = SettingsViewController(settings: store)
+        controller.loadViewIfNeeded()
+        let titles = allViews(in: controller.view).compactMap { ($0 as? NSButton)?.title }
+        XCTAssertTrue(titles.contains("GitHub 저장소"), "the repository button is in the update card: \(titles)")
+
+        var opened: URL?
+        controller.openURL = { opened = $0 }
+        controller.openRepositoryForTesting()
+        XCTAssertEqual(opened?.absoluteString, "https://github.com/suho-han/latex-snip")
+
+        // 다른 피드를 쓰는 빌드는 그 저장소로 간다.
+        store.updateFeedURL = "https://api.github.com/repos/example/fork/releases/latest"
+        controller.openRepositoryForTesting()
+        XCTAssertEqual(opened?.absoluteString, "https://github.com/example/fork")
     }
 
     func testSavingWritesTheUpdateSettingsBack() throws {

@@ -34,6 +34,10 @@ public struct UpdateReport: Equatable {
     /// "api" 또는 "atom" — 어느 피드가 답했는지(진단용)
     public var feedSource = ""
     public var pageURL = ""
+    /// 릴리스가 게시한 릴리스 노트. 설정 창이 읽기 전용으로 보여 주기만 한다.
+    public var latestNotes = ""
+    /// 「GitHub 저장소」 버튼이 여는 주소(피드가 말하는 저장소, 없으면 이 프로젝트).
+    public var repositoryURL = ReleaseFeed.defaultRepositoryURL
     public var latestPublishedAt: Date?
     public var builtAt: Date?
     public var checkedAt: Date?
@@ -259,6 +263,8 @@ public final class Updater {
         report.latestTag = latest.tag
         report.latestVersion = latest.version.map { text(for: $0) } ?? latest.tag
         report.pageURL = latest.pageURL
+        report.latestNotes = Updater.clipNotes(latest.notes)
+        report.repositoryURL = Updater.repositoryURL(for: latest, feed: feed.url)
         if let asset = latest.installerAsset {
             report.assetURL = asset.url
             report.assetName = asset.name
@@ -288,6 +294,24 @@ public final class Updater {
                                            installedBuiltAt: report.builtAt,
                                            installedDigest: report.installedDigest)
         return report
+    }
+
+    /// Notes are shown in a small read-only box: a runaway body (hundreds of
+    /// commit lines) is cut there, the release page keeps the whole text.
+    public static let notesLimit = 4000
+
+    static func clipNotes(_ notes: String) -> String {
+        let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > notesLimit else { return trimmed }
+        return String(trimmed.prefix(notesLimit)) + "\n… (릴리스 페이지에서 전문을 볼 수 있습니다)"
+    }
+
+    /// The repository the release belongs to: what the feed said, then the feed
+    /// address itself (`api.github.com/repos/<owner>/<repo>`), then the project.
+    static func repositoryURL(for latest: ReleaseInfo, feed url: String) -> String {
+        if !latest.repositoryURL.isEmpty { return latest.repositoryURL }
+        let fromFeed = ReleaseFeed.repositoryURL(forAPI: url)
+        return fromFeed.isEmpty ? ReleaseFeed.defaultRepositoryURL : fromFeed
     }
 
     /// Digest of the asset this build was installed from, if it was installed

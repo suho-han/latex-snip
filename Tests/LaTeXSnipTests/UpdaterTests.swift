@@ -362,6 +362,58 @@ final class UpdaterTests: XCTestCase {
         XCTAssertFalse(report.canApply, "a development build must never be replaced")
     }
 
+    // MARK: - release notes for the window
+
+    func testFeedCarriesTheReleaseNotesAndRepository() throws {
+        let json = """
+        {
+          "tag_name": "v0.2.0",
+          "html_url": "https://github.com/suho-han/latex-snip/releases/tag/v0.2.0",
+          "body": "## 0.2.0\\n- 첫 줄\\n",
+          "assets": []
+        }
+        """
+        let info = try ReleaseFeed.parse(Data(json.utf8)).get()
+        XCTAssertEqual(info.notes, "## 0.2.0\n- 첫 줄", "notes keep the release body")
+        XCTAssertEqual(info.repositoryURL, "https://github.com/suho-han/latex-snip")
+    }
+
+    func testReportKeepsTheNotesAndRepositoryForTheWindow() throws {
+        let root = try makeTempDirectory("notes")
+        let feedURL = try writeFeed(in: root, tag: "v0.1.1", assetName: "LaTeXSnip-0.1.1.zip",
+                                    assetPath: "/tmp/LaTeXSnip-0.1.1.zip", body: "릴리스 노트 첫 줄")
+        let report = Updater(feedURL: feedURL).check()
+        XCTAssertEqual(report.latestNotes, "릴리스 노트 첫 줄", "the window shows what the release published")
+        // a local feed file cannot say which repository it came from
+        XCTAssertEqual(report.repositoryURL, ReleaseFeed.defaultRepositoryURL)
+        XCTAssertEqual(ReleaseFeed.defaultRepositoryURL, "https://github.com/suho-han/latex-snip")
+    }
+
+    func testLongReleaseNotesAreCutButEmptyOnesStayEmpty() {
+        XCTAssertEqual(Updater.clipNotes("  \n "), "")
+        let clipped = Updater.clipNotes(String(repeating: "줄\n", count: 3000))
+        XCTAssertGreaterThan(clipped.count, Updater.notesLimit)
+        XCTAssertLessThan(clipped.count, Updater.notesLimit + 120, "only the tail is added")
+        XCTAssertTrue(clipped.contains("전문을 볼 수 있습니다"), String(clipped.suffix(40)))
+    }
+
+    func testAtomEntryContentBecomesPlainNotes() throws {
+        let atom = """
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <title>LaTeXSnip 0.2.0</title>
+            <link rel="alternate" type="text/html" href="https://github.com/suho-han/latex-snip/releases/tag/v0.2.0"/>
+            <updated>2026-12-13T00:00:00Z</updated>
+            <content type="html">&lt;p&gt;첫 줄 &amp;amp; 둘째 줄&lt;/p&gt;</content>
+          </entry>
+        </feed>
+        """
+        let info = try ReleaseFeed.parseAtom(Data(atom.utf8),
+                                            repositoryURL: "https://github.com/suho-han/latex-snip").get()
+        XCTAssertEqual(info.notes, "첫 줄 & 둘째 줄", info.notes)
+        XCTAssertEqual(info.repositoryURL, "https://github.com/suho-han/latex-snip")
+    }
+
     func testClassifyAgainstTheFeedAssetUsesTheReleaseZip() throws {
         let root = try makeTempDirectory("asset")
         let feedURL = try writeFeed(in: root, tag: "v0.3.0", assetName: "LaTeXSnip-0.3.0.zip", assetPath: "/tmp/x.zip")
@@ -403,13 +455,15 @@ final class UpdaterTests: XCTestCase {
         return url
     }
 
-    private func writeFeed(in root: URL, tag: String, assetName: String, assetPath: String) throws -> String {
-        let json: [String: Any] = [
+    private func writeFeed(in root: URL, tag: String, assetName: String, assetPath: String,
+                          body: String = "") throws -> String {
+        var json: [String: Any] = [
             "tag_name": tag,
             "name": "LaTeXSnip " + tag,
             "html_url": "https://example.com/release",
             "assets": [["name": assetName, "browser_download_url": assetPath, "size": 3]],
         ]
+        if !body.isEmpty { json["body"] = body }
         let data = try JSONSerialization.data(withJSONObject: json)
         let url = root.appendingPathComponent("release.json")
         try data.write(to: url)

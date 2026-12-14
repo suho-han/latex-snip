@@ -56,6 +56,7 @@ Rules of the road:
 - An installed copy carries the commit it was built from (`LaTeXSnipSourceCommit`) and the release tag (`LaTeXSnipReleaseTag`); `--update-check` shows both.
 - Log: one line `update: check state=… current=… latest=… canApply=…` plus the path of the swap script in `~/Library/Logs/LaTeXSnip.log`. Open it with Settings ▸ **Advanced** ▸ **Open log**.
 - Menu bar: when a newer release exists, an item "Install update — version 0.2.0 is available" appears; otherwise "Check for updates" carries the last result.
+- **Release notes are read-only.** Settings ▸ **Updates** shows the newest release's notes exactly as the release published them (the `body` of `releases/latest`, or `<content>` from the Atom feed) — they can be selected and copied, never edited inside the app. The **GitHub repository** button in the same card opens the repository page, whose address comes from the feed (a fork build links to its own repository). Advanced ▸ **Release feed** is a fixed value for the same reason — to try another feed run `LaTeXSnip --release-feed <url>`.
 
 ### Making a release
 

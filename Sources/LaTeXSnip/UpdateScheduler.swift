@@ -188,6 +188,7 @@ public final class UpdateScheduler {
         lastReport = report
         settings.updateLastSummary = report.summary
         settings.updateLastUserSummary = report.userSummary
+        settings.updateLastNotes = report.latestNotes
         settings.updateLastCheckedAt = report.checkedAt ?? Date()
         Log.shared.write("update: check state=\(report.state) current=\(report.currentVersion)/\(report.currentTag.isEmpty ? "dev" : report.currentTag) latest=\(report.latestVersion) tag=\(report.latestTag) canApply=\(report.canApply) detail=\(report.detail)")
         let callback = onReport

@@ -99,10 +99,17 @@ public struct ReleaseInfo: Equatable {
     public var pageURL: String
     public var publishedAt: Date?
     public var assets: [ReleaseAsset]
+    /// The release notes as the release published them (`body` in the API
+    /// object, the Atom entry's content as plain text). The app only displays
+    /// them: nothing here is ever written back.
+    public var notes: String = ""
+    /// The repository the release belongs to, when the feed says so.
+    public var repositoryURL: String = ""
     public var source: Source = Source.api
 
     public init(tag: String, title: String = "", pageURL: String = "",
-                publishedAt: Date? = nil, assets: [ReleaseAsset] = []) {
+                publishedAt: Date? = nil, assets: [ReleaseAsset] = [],
+                notes: String = "", repositoryURL: String = "") {
         self.tag = tag
         self.title = title
         self.pageURL = pageURL
@@ -170,6 +177,10 @@ public enum ReleaseFeedError: Error, Equatable {
 public struct ReleaseFeed {
 
     public static let defaultURL = "https://api.github.com/repos/suho-han/latex-snip/releases/latest"
+
+    /// Where the 「GitHub 저장소」 button goes when the feed cannot say which
+    /// repository it came from (a file path, a bare JSON fixture).
+    public static let defaultRepositoryURL = "https://github.com/suho-han/latex-snip"
 
     /// Used by tests and by `--release-feed`; a plain file path or http(s) URL.
     public let url: String
@@ -264,6 +275,14 @@ public struct ReleaseFeed {
         return String(url[url.startIndex..<range.lowerBound])
     }
 
+    /// `https://github.com/<owner>/<repo>/releases/tag/v0.1.0` → the repository
+    /// page, so the settings window can link to it.
+    static func repositoryURL(forPage page: String) -> String {
+        guard let range = page.range(of: "/releases/tag/") else { return "" }
+        let base = String(page[page.startIndex..<range.lowerBound])
+        return base.hasSuffix("/") ? String(base.dropLast()) : base
+    }
+
     static func repositoryURL(forAPI url: String) -> String {
         guard let range = url.range(of: "://api.github.com/repos/") else { return "" }
         let slug = url[range.upperBound...].replacingOccurrences(of: "/releases/latest", with: "")
@@ -298,6 +317,8 @@ public struct ReleaseFeed {
         info.title = (object["name"] as? String) ?? tag
         info.pageURL = (object["html_url"] as? String) ?? ""
         info.publishedAt = (object["published_at"] as? String).flatMap(ReleaseFeed.dateFormatter.date(from:))
+        info.notes = ((object["body"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        info.repositoryURL = ReleaseFeed.repositoryURL(forPage: info.pageURL)
         for raw in (object["assets"] as? [[String: Any]]) ?? [] {
             guard let name = raw["name"] as? String else { continue }
             let url = (raw["browser_download_url"] as? String) ?? (raw["url"] as? String) ?? ""
@@ -345,8 +366,13 @@ public struct ReleaseFeed {
         info.title = ReleaseFeed.plainText(ReleaseFeed.firstElement("title", in: entry) ?? tag)
         let repoBase = repositoryURL.hasSuffix("/") ? String(repositoryURL.dropLast()) : repositoryURL
         info.pageURL = repoBase + pagePath
+        info.repositoryURL = repoBase
         info.publishedAt = ReleaseFeed.firstElement("updated", in: entry)
             .flatMap { ReleaseFeed.dateFormatter.date(from: ReleaseFeed.plainText($0)) }
+        // Atom 은 본문을 escape 된 HTML 로 준다 — 화면에는 plain text 로 보여 준다.
+        if let content = ReleaseFeed.firstElement("content", in: entry) {
+            info.notes = ReleaseFeed.textFromHTML(content)
+        }
 
         // 파일 목록이 없으니 자산 경로는 규칙으로 만든다: releases/download/<tag>/LaTeXSnip-<버전>.zip
         var body = tag.hasPrefix("v") || tag.hasPrefix("V") ? String(tag.dropFirst()) : tag
@@ -372,7 +398,28 @@ public struct ReleaseFeed {
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The Atom entry's `<content>` is HTML, escaped once more by XML. Decode,
+    /// drop the tags and decode whatever the tags were wrapping (`&amp;` inside
+    /// a code span, for instance).
+    static func textFromHTML(_ html: String) -> String {
+        let decoded = plainText(html)
+        var plain = ""
+        var insideTag = false
+        for character in decoded {
+            if character == "<" { insideTag = true; continue }
+            if character == ">" { insideTag = false; continue }
+            if !insideTag { plain.append(character) }
+        }
+        // 태그가 줄을 나눠 주던 자리는 빈 줄이 되지 않도록 정리한다.
+        let lines = plain.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return plainText(lines.joined(separator: "\n"))
     }
 
     static let dateFormatter: ISO8601DateFormatter = {

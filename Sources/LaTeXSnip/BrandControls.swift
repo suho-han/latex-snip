@@ -557,6 +557,107 @@ public final class BrandTextArea: NSView {
     }
 }
 
+// MARK: - Read-only text
+
+/// Read-only box for text the app shows but must not change (release notes).
+/// The reader can select and copy it; editing, pasting and dragging text in are
+/// all off, so what the window displays is always what the release published.
+public final class BrandNotesView: NSView {
+
+    public let textView = NSTextView()
+    private let scroll = NSScrollView()
+    private var notes = ""
+
+    /// Shown while there is nothing to display yet.
+    public var placeholder: String = "" {
+        didSet { render() }
+    }
+
+    public init(height: CGFloat = 100) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: height).isActive = true
+        Brand.enforceDark(self)
+
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+        ])
+
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = false
+        textView.drawsBackground = false
+        textView.font = Brand.Font.body(11.5)
+        textView.textColor = Brand.textMuted
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainerInset = NSSize(width: 2, height: 6)
+        textView.textContainer?.widthTracksTextView = true
+        scroll.documentView = textView
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    public override var isFlipped: Bool { true }
+
+    public var string: String {
+        get { notes }
+        set {
+            notes = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            render()
+        }
+    }
+
+    private func render() {
+        let empty = notes.isEmpty
+        textView.string = empty ? placeholder : notes
+        textView.textColor = empty ? Brand.textFaint : Brand.textMuted
+        textView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let path = Brand.rounded(rect, Brand.Metric.controlRadius)
+        Brand.surface.setFill()
+        path.fill()
+        Brand.stroke.setStroke()
+        path.lineWidth = 1
+        path.stroke()
+    }
+}
+
+/// A value the app shows but does not let anyone type over (a fixed address).
+public final class BrandValueLabel: NSTextField {
+    public init(_ text: String = "") {
+        super.init(frame: .zero)
+        stringValue = text
+        isEditable = false
+        isSelectable = true
+        isBezeled = false
+        isBordered = false
+        drawsBackground = false
+        font = Brand.Font.mono(11)
+        textColor = Brand.textFaint
+        lineBreakMode = .byTruncatingMiddle
+        maximumNumberOfLines = 2
+        cell?.wraps = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+}
+
 // MARK: - Hot key recorder
 
 /// Keycap-style recorder: click, press a modifier+key, the chips show the

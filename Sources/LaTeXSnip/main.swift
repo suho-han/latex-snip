@@ -80,7 +80,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --demo-overlay <formula.png> [--timeout 초]  선택 오버레이 스모크 테스트
   LaTeXSnip --demo-ui                                액션 바·미리보기 스모크 테스트
   LaTeXSnip --demo-menu --snapshot <png>             메뉴 패널을 PNG 로 저장 (--submenu)
-  LaTeXSnip --demo-settings --snapshot <png>         설정 창을 PNG 로 저장 (--advanced · --scroll-bottom · --focus <동작>)
+  LaTeXSnip --demo-settings --snapshot <png>         설정 창을 PNG 로 저장 (--advanced · --scroll-bottom · --focus <동작> · --notes-file <md>)
   LaTeXSnip --demo-first-run --snapshot <png>        첫 실행 안내 창을 PNG 로 저장 (--trusted)
   LaTeXSnip --demo-permission-help --snapshot <png>  권한 도우미 창을 PNG 로 저장
   LaTeXSnip --render <out.png> --latex "<latex>"     미리보기 렌더러
@@ -404,6 +404,15 @@ if arguments.contains("--demo-settings") {
         }
         if let key = value(for: "--focus", in: arguments) {
             controller.scrollToDemo(key: key)
+        }
+        // --notes-file: 릴리스 노트 상자를 실제 확인 없이 그려 본다(스냅샷용).
+        if let path = value(for: "--notes-file", in: arguments) {
+            let file = path.hasPrefix("/") ? path : FileManager.default.currentDirectoryPath + "/" + path
+            if let text = try? String(contentsOfFile: file, encoding: .utf8) {
+                controller.showReleaseNotesForDemo(text)
+            } else {
+                printErr("demo-settings: 릴리스 노트 파일을 읽지 못했습니다: " + path)
+            }
         }
         // --scroll-top renders the top of the form after opening a section
         // (고급을 열면 자동으로 아래로 스크롤되므로, 그 첫 묶음을 보려면 필요하다).
