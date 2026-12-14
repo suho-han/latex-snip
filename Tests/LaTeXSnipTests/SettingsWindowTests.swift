@@ -194,6 +194,51 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(shown("개발자 설정"), "the developer rows keep their own group")
     }
 
+    /// 확인 → 저장 → 화면 표시까지 한 번에 검증한다(사용자가 실제로 보는 길).
+    func testACheckStoresTheNotesTheWindowShows() throws {
+        _ = NSApplication.shared
+        let suite = "latexsnip.tests." + UUID().uuidString
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(suite: suite)
+        let feedURL = try writeFeed(tag: "v0.1.1", body: "릴리스 노트 확인용 첫 줄\n둘째 줄")
+        // 확인은 설정에 적힌 피드를 쓴다(화면에서는 고칠 수 없지만 저장값은 쓸 수 있다).
+        store.updateFeedURL = feedURL
+        let scheduler = UpdateScheduler(settings: store)
+
+        scheduler.checkNow(autoApply: false)
+        let deadline = Date().addingTimeInterval(10)
+        while store.updateLastNotes.isEmpty, Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertEqual(store.updateLastNotes, "릴리스 노트 확인용 첫 줄\n둘째 줄", "the check stores what the release published")
+
+        let controller = SettingsViewController(settings: store)
+        controller.loadViewIfNeeded()
+        let box = try XCTUnwrap(allViews(in: controller.view).compactMap { $0 as? BrandNotesView }.first)
+        XCTAssertEqual(box.textView.string, "릴리스 노트 확인용 첫 줄\n둘째 줄", "the window shows the stored notes")
+        XCTAssertFalse(box.textView.isEditable)
+    }
+
+    // MARK: - helpers
+
+    private func writeFeed(tag: String, body: String) throws -> String {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("latexsnip-settings-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let json: [String: Any] = [
+            "tag_name": tag,
+            "name": "LaTeXSnip " + tag,
+            "html_url": "https://example.com/release",
+            "body": body,
+            "assets": [["name": "LaTeXSnip-0.1.1.zip", "browser_download_url": "/tmp/LaTeXSnip-0.1.1.zip", "size": 3]],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let url = root.appendingPathComponent("release.json")
+        try data.write(to: url)
+        return url.path
+    }
+
     private func allViews(in view: NSView) -> [NSView] {
         view.subviews.reduce(into: [view]) { result, subview in
             result.append(contentsOf: allViews(in: subview))
