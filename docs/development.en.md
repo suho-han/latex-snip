@@ -57,7 +57,7 @@ File layout, development commands, regression gate.
       ReleaseFeed.swift       release version parsing + API/Atom feeds
       ReleaseInstaller.swift  zip download → verification → bundle swap
       UpdateScheduler.swift   periodic check timer + auto-update policy
-    Tests/LaTeXSnipTests/     25 files · 223 tests (2 only run with the local corpus PNGs)
+    Tests/LaTeXSnipTests/     25 files · 230 tests (2 only run with the local corpus PNGs)
     scripts/                  build-app.sh, install.sh, release.sh, regress.sh + regress.py + regress-baseline.json,
                               cask-verify.sh, make-icon.sh, make-icon.swift, make-demo-gif.swift,
                               extract-equations.swift, formula-benchmark.py, frac-benchmark.py,
@@ -69,7 +69,7 @@ File layout, development commands, regression gate.
 
 ## Development
 
-    /usr/bin/xcrun swift test       # 223 tests
+    /usr/bin/xcrun swift test       # 230 tests
     ./scripts/build-app.sh && ./scripts/install.sh
     ./scripts/release.sh 0.1.0      # tag + zip + gh release
     ./scripts/regress.sh [--update] # regression gate (fixed corpus, installed build)
