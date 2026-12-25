@@ -160,6 +160,8 @@ Accent **removal** strips marks the picture does not show. The other direction i
 
 Measured: `accent-tilde` dark 0/5 → **5/5**, small 0/5 → **5/5** (paper already passed).
 
+After switching to proportions (2026-12-25, macOS 27.2, 9 accent formulas × 4 conditions × 5 runs): 152/180 → **176/180**, and 34/45 → **44/45** at 18 pt alone. `accent-vec` at 18 pt and dark 0/5 → **5/5**, `accent-hat` at 18 pt 0/5 → **5/5**.
+
 ## Removing vertical bars the picture does not have (delimFix)
 
 On a dark 18 pt render `\mathbf{W}\mathbf{x}+\mathbf{b}` came back as `\left\vert \mathbf{W}\mathbf{x}+\mathbf{b} \right\vert` — absolute-value bars that are not in the picture. A bar is the easiest shape to see, so the reading adds one by itself.
