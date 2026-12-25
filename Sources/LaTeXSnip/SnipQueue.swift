@@ -39,7 +39,7 @@ final class SnipQueue {
         let rect: CGRect
         let screen: CGRect
         fileprivate(set) var state: State = .waiting
-        /// the clipboard refused this result
+        /// the clipboard refused the latest write, and this result was in it
         fileprivate(set) var copyFailed = false
 
         var latex: String? {
@@ -99,11 +99,9 @@ final class SnipQueue {
     /// Copies one result because the user asked for it.
     @discardableResult
     func pick(_ id: Int) -> Bool {
-        guard let index = items.firstIndex(where: { $0.id == id }), let latex = items[index].latex else { return false }
+        guard let latex = items.first(where: { $0.id == id })?.latex else { return false }
         pickedThrough = items.last?.id ?? id
-        let ok = copy(latex)
-        items[index].copyFailed = !ok
-        copied = ok ? [id] : []
+        let ok = write(latex, of: [id])
         onChange()
         return ok
     }
@@ -114,9 +112,20 @@ final class SnipQueue {
         let finished = items.filter { $0.latex != nil }
         guard !finished.isEmpty else { return false }
         pickedThrough = items.last?.id ?? 0
-        let ok = copy(finishedLatex.joined(separator: "\n"))
-        copied = ok ? Set(finished.map(\.id)) : []
+        let ok = write(finishedLatex.joined(separator: "\n"), of: Set(finished.map(\.id)))
         onChange()
+        return ok
+    }
+
+    /// The only clipboard write. `copied` and `copyFailed` always describe the
+    /// latest one, so a retry clears an old failure and a refused copy shows.
+    @discardableResult
+    private func write(_ text: String, of ids: Set<Int>) -> Bool {
+        let ok = copy(text)
+        copied = ok ? ids : []
+        for index in items.indices {
+            items[index].copyFailed = !ok && ids.contains(items[index].id)
+        }
         return ok
     }
 
@@ -146,9 +155,7 @@ final class SnipQueue {
             // looked like a sentence left the previous clipboard content in
             // place, so a paste produced an unrelated value. A write that did
             // not stick is reported, not assumed.
-            let ok = copy(latex)
-            items[index].copyFailed = !ok
-            copied = ok ? [id] : []
+            write(latex, of: [id])
         }
         lastActivity = now()
         onFinish(items[index])

@@ -165,6 +165,19 @@ final class SnipQueueTests: XCTestCase {
         XCTAssertFalse(queue.items[0].copyFailed)
     }
 
+    func testCopyAllReportsItsOwnOutcomeOnEveryRow() async throws {
+        clipboardWorks = false
+        capture("a")
+        capture("b")
+        try await finish("a")
+        try await finish("b")
+        XCTAssertFalse(queue.pickAll())
+        XCTAssertEqual(queue.items.map(\.copyFailed), [true, true])
+        clipboardWorks = true
+        XCTAssertTrue(queue.pickAll())
+        XCTAssertEqual(queue.items.map(\.copyFailed), [false, false], "a retry that worked clears the failure")
+    }
+
     func testTheListShowsWhatEachCaptureIsDoing() {
         let states: [SnipQueue.State] = [.done(.init(latex: "x", note: "확인")), .failed("못 읽음"), .converting, .waiting]
         let items = states.enumerated().map {
