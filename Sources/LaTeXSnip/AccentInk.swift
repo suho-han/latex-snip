@@ -76,9 +76,21 @@ public enum AccentInk {
         return out
     }
 
+    /// Ink levels the marks are counted at. On a low-resolution capture a bar or a
+    /// hat is a one-pixel stroke that anti-aliasing leaves lighter than mid gray,
+    /// so at 128 alone it is not there and a correct `\bar` is stripped. The two
+    /// lighter levels see it, but can also join a mark to its letter, so the
+    /// largest count wins: this check only removes, and must not remove a real one.
+    static let inkLevels: [UInt8] = [128, 176, 216]
+
     /// Accent marks the picture actually contains, counted by shape.
     public static func marks(in image: CGImage) -> (wide: Int, dot: Int) {
-        let glyphs = BoldInk.glyphs(in: image)
+        inkLevels.map { marks(in: image, darkerThan: $0) }
+            .reduce((wide: 0, dot: 0)) { (max($0.wide, $1.wide), max($0.dot, $1.dot)) }
+    }
+
+    private static func marks(in image: CGImage, darkerThan level: UInt8) -> (wide: Int, dot: Int) {
+        let glyphs = BoldInk.glyphs(in: image, darkerThan: level)
         let band = BoldInk.mainBand(glyphs)
         guard !band.isEmpty else { return (0, 0) }
         let heights = band.map { Double($0.height) }.sorted()
