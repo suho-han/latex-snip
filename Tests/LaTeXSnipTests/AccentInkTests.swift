@@ -64,8 +64,8 @@ final class AccentInkTests: XCTestCase {
     }
 
     func testMarkShapesComeFromTheEndsAndTheMiddle() throws {
-        // \tilde: one end up, the other down
-        let tilde = try XCTUnwrap(mark(profile: [0, 0, 0, 0, 1]))
+        // \tilde at 10 pt: low end, crest, trough, high end
+        let tilde = try XCTUnwrap(mark(profile: [1, 0, 0, 0, 0, 1, 1, 1, 0]))
         let tildeComponents = try XCTUnwrap(AccentAdd.components(of: tilde))
         XCTAssertEqual(AccentAdd.shape(of: try XCTUnwrap(tildeComponents.first)), .tilde)
         // \hat: both ends low, the middle high
@@ -107,5 +107,141 @@ final class AccentInkTests: XCTestCase {
         let image = try XCTUnwrap(hattedLetter())
         XCTAssertEqual(AccentInk.verify(latex: #"\hat{y}"#, around: image), #"\hat{y}"#)
         XCTAssertEqual(AccentInk.verify(latex: #"y = x + 1"#, around: image), #"y = x + 1"#)
+    }
+
+    // MARK: - marks at other sizes (pixel maps of real TeX renders, 200 dpi)
+
+    private static let bar18 = [
+        "###############",
+        "###############",
+    ]
+    private static let hat18 = [
+        ".....#.....",
+        "....###....",
+        "...##.##...",
+        "..##...##..",
+        ".##.....##.",
+        "##.......##",
+        "#.........#",
+    ]
+    private static let tilde18 = [
+        "..####.......#",
+        ".#..####...##.",
+        "#.....######..",
+        "........##....",
+    ]
+    private static let vec18 = [
+        ".................#...",
+        ".................#...",
+        ".................##..",
+        ".................###.",
+        "#####################",
+        "................####.",
+        "................##...",
+        "...............##....",
+        "...............#.....",
+    ]
+    private static let vec10 = [
+        ".........#.",
+        ".........##",
+        "###########",
+        "###########",
+        "........##.",
+        "........#..",
+    ]
+
+    /// The mark, and under it (when asked) a solid block standing in for the letter.
+    private func picture(_ rows: [String], letter: (width: Int, height: Int)? = nil) -> CGImage? {
+        let markWidth = rows[0].count
+        let width = max(markWidth, letter?.width ?? 0) + 16
+        let height = rows.count + 3 + (letter?.height ?? 0) + 8
+        guard let context = CGContext(data: nil, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        for (row, line) in rows.enumerated() {
+            for (column, pixel) in line.enumerated() where pixel == "#" {
+                context.fill(CGRect(x: 8 + column, y: height - 5 - row, width: 1, height: 1))
+            }
+        }
+        if let letter {
+            context.fill(CGRect(x: 8, y: 4, width: letter.width, height: letter.height))
+        }
+        return context.makeImage()
+    }
+
+    private func shape(_ rows: [String]) throws -> AccentAdd.Mark? {
+        let image = try XCTUnwrap(picture(rows))
+        let components = try XCTUnwrap(AccentAdd.components(of: image))
+        XCTAssertEqual(components.count, 1, "the mark is one piece of ink")
+        return AccentAdd.shape(of: try XCTUnwrap(components.first))
+    }
+
+    /// The same mark is 1 px tall at 10 pt and 14 px at 24 pt, so the shape has
+    /// to come from proportions. A two-row `\bar` used to be taken for a `\vec`.
+    func testMarkShapesHoldOnLargeText() throws {
+        XCTAssertEqual(try shape(Self.bar18), .bar)
+        XCTAssertEqual(try shape(Self.hat18), .hat)
+        XCTAssertEqual(try shape(Self.tilde18), .tilde)
+        XCTAssertEqual(try shape(Self.vec18), .vec)
+        XCTAssertEqual(try shape(Self.vec10), .vec)
+    }
+
+    /// Antialiasing lifts one foot of a small hat by a pixel; that is no tilde.
+    func testAnUnevenHatIsStillAHat() throws {
+        XCTAssertEqual(try shape(["...##..", "..#.##.", ".#...##", "#......"]), .hat)
+    }
+
+    func testMarksWeDoNotRestoreHaveNoShape() throws {
+        XCTAssertNil(try shape(Array(Self.hat18.reversed())), "a \\check is not a hat")
+        XCTAssertNil(try shape(Self.vec18.map { String($0.reversed()) }), "an arrow to the left is not \\vec")
+        XCTAssertNil(try shape(["####", "####", "####", "####", "####"]), "a dot")
+    }
+
+    func testRestoresADroppedMarkOnLargeText() throws {
+        for (rows, expected) in [(Self.bar18, #"\bar{x}"#), (Self.hat18, #"\hat{x}"#),
+                                 (Self.tilde18, #"\tilde{x}"#), (Self.vec18, #"\vec{x}"#)] {
+            let image = try XCTUnwrap(picture(rows, letter: (22, 22)))
+            XCTAssertEqual(AccentAdd.apply(latex: "x", around: image), expected)
+        }
+    }
+
+    /// The arrow reaches almost half the letter height, so a tight limit missed it
+    /// and a `\vec` the model had read correctly was stripped.
+    func testKeepsACorrectVecOnLargeText() throws {
+        let image = try XCTUnwrap(picture(Self.vec18, letter: (22, 22)))
+        XCTAssertEqual(AccentInk.verify(latex: #"\vec{x}"#, around: image), #"\vec{x}"#)
+    }
+
+    /// At 8 pt or on a low-resolution capture these marks are 3 px wide and look
+    /// like a dot; a correct reading must survive that.
+    func testKeepsASmallCheckAndBreve() throws {
+        let image = try XCTUnwrap(picture(["#.#", ".#."], letter: (9, 9)))
+        XCTAssertEqual(AccentInk.verify(latex: #"\check{x}"#, around: image), #"\check{x}"#)
+        XCTAssertEqual(AccentInk.verify(latex: #"\breve{x}"#, around: image), #"\breve{x}"#)
+        XCTAssertEqual(AccentInk.verify(latex: #"\hat{\check{x}}"#, around: image), #"\check{x}"#,
+                       "one mark in the picture, so the invented hat goes")
+    }
+
+    func testStripsACheckThePictureDoesNotHave() throws {
+        let image = try XCTUnwrap(picture(["...", "..."], letter: (9, 9)))
+        XCTAssertEqual(AccentInk.verify(latex: #"\check{x}"#, around: image), "x")
+    }
+
+    /// `\frac{1}{n}` misread as `n`: the rule above the letter has ink over it.
+    func testAFractionBarIsNotAnAccent() throws {
+        let numerator = Array(repeating: "....#######....", count: 12)
+        let rows = numerator + Array(repeating: "...............", count: 4) + Self.bar18
+        let image = try XCTUnwrap(picture(rows, letter: (16, 22)))
+        XCTAssertNil(AccentAdd.apply(latex: "n", around: image))
+    }
+
+    func testAnOverlineOverSeveralLettersIsNotABarOnOne() throws {
+        let image = try XCTUnwrap(picture([String(repeating: "#", count: 28),
+                                           String(repeating: "#", count: 28)], letter: (22, 22)))
+        XCTAssertNil(AccentAdd.apply(latex: "x", around: image))
     }
 }

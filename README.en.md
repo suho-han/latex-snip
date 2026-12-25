@@ -63,7 +63,7 @@ Why this happens is explained in **[docs/install.en.md](docs/install.en.md)**.
 
 ## Limits
 
-- Tiny arrows (`\vec`), formulas with two or more stacked accents, and large 18 pt text can still come out wrong.
+- Formulas with two or more stacked accents, and nested fractions or scripts in large 18 pt text, can still come out wrong.
 - With Apple Intelligence switched off the app cannot recognise anything.
 - Requires macOS 14+. The screen-recording permission has to be granted by the user.
 

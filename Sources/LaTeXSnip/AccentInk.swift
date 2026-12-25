@@ -10,8 +10,8 @@ import CoreGraphics
 public enum AccentInk {
 
     enum Kind {
-        case wide    // hat, bar, tilde, vec: wider than it is tall
-        case dot     // dot, acute, grave, check: a few pixels
+        case wide    // hat, bar, tilde, vec, check, breve: wider than it is tall
+        case dot     // dot, acute, grave: about as wide as it is tall
     }
 
     struct Claim {
@@ -21,8 +21,11 @@ public enum AccentInk {
     }
 
     static let wideCommands: Set<String> = ["hat", "widehat", "bar", "overline", "tilde",
-                                            "widetilde", "vec"]
-    static let dotCommands: Set<String> = ["dot", "ddot", "acute", "grave", "check", "breve"]
+                                            "widetilde", "vec", "check", "breve"]
+    static let dotCommands: Set<String> = ["dot", "ddot", "acute", "grave"]
+    /// Wide on normal text, but under 5 px at 8 pt or on a low-resolution capture,
+    /// where the picture cannot tell them from a dot.
+    static let shrinkingCommands: Set<String> = ["check", "breve"]
 
     /// Accent commands in the LaTeX, in order, with the span they cover.
     static func claims(in latex: String) -> [Claim] {
@@ -80,7 +83,10 @@ public enum AccentInk {
         guard !band.isEmpty else { return (0, 0) }
         let heights = band.map { Double($0.height) }.sorted()
         let main = heights[heights.count / 2]
-        let limit = max(5.0, main * 0.32)
+        // An arrow head reaches almost half the letter height (9 px over a 20 px
+        // letter at 18 pt). A tighter limit misses it, and `verify` then strips a
+        // `\vec` the model read correctly.
+        let limit = max(5.0, main * 0.5)
         var wide = 0, dot = 0
         for glyph in glyphs where Double(glyph.height) <= limit {
             // above at least one main-band glyph and horizontally over it
@@ -88,7 +94,8 @@ public enum AccentInk {
                 glyph.maxY < letter.minY + 2 && glyph.minX < letter.maxX && glyph.maxX > letter.minX
             }
             guard above else { continue }
-            if glyph.width >= 5 { wide += 1 } else { dot += 1 }
+            // by proportion, not pixels alone: a dot is 5 px wide or more on large text
+            if glyph.width >= 5 && glyph.width * 5 >= glyph.height * 7 { wide += 1 } else { dot += 1 }
         }
         return (wide, dot)
     }
@@ -102,11 +109,19 @@ public enum AccentInk {
         let marks = marks(in: image)
         var wideClaimed = claims.filter { $0.kind == .wide }.count
         var dotClaimed = claims.filter { $0.kind == .dot }.count
+        // a small `\check` shows up as a dot: a dot nothing else claims vouches for it
+        var vouched = min(claims.filter { shrinkingCommands.contains($0.command) }.count,
+                          max(0, wideClaimed - marks.wide), max(0, marks.dot - dotClaimed))
+        wideClaimed -= vouched
         guard wideClaimed > marks.wide || dotClaimed > marks.dot else { return latex }
 
         var remove = Set<Int>()     // indices into `claims`, innermost last
         for index in stride(from: claims.count - 1, through: 0, by: -1) {
             let claim = claims[index]
+            if vouched > 0, shrinkingCommands.contains(claim.command) {
+                vouched -= 1
+                continue
+            }
             switch claim.kind {
             case .wide where wideClaimed > marks.wide:
                 remove.insert(index)
