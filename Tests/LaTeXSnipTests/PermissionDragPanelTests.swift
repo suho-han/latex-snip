@@ -13,7 +13,8 @@ final class PermissionDragPanelTests: XCTestCase {
 
     func testTheHelperIsAFloatingNonActivatingPanel() throws {
         _ = NSApplication.shared
-        PermissionDragPanel.present()
+        // force: 권한이 이미 있는 Mac 에서는 present() 가 창을 띄우지 않는다
+        PermissionDragPanel.present(force: true)
         let panel = PermissionDragPanel.shared
 
         XCTAssertTrue(panel.isVisible, "the helper is on screen")
@@ -31,6 +32,13 @@ final class PermissionDragPanelTests: XCTestCase {
         XCTAssertTrue(buttonTitles(in: panel.contentView).contains("다시 시작"),
                       "a restart button finishes the flow: \(buttonTitles(in: panel.contentView))")
         XCTAssertTrue(texts.contains { $0.contains("LaTeXSnip") }, "the app name is shown")
+    }
+
+    /// 권한이 없을 때만 저절로 뜬다. 기대값은 테스트를 돌리는 Mac 의 권한을 따른다.
+    func testTheHelperOnlyShowsWhileThePermissionIsMissing() {
+        _ = NSApplication.shared
+        PermissionDragPanel.present()
+        XCTAssertEqual(PermissionDragPanel.shared.isVisible, !ScreenCapture.isTrusted)
     }
 
     /// 끌어다 놓는 대상은 이 앱 번들 자신이어야 목록에 추가된다.
