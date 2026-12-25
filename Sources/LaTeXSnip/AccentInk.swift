@@ -23,6 +23,9 @@ public enum AccentInk {
     static let wideCommands: Set<String> = ["hat", "widehat", "bar", "overline", "tilde",
                                             "widetilde", "vec", "check", "breve"]
     static let dotCommands: Set<String> = ["dot", "ddot", "acute", "grave"]
+    /// Wide on normal text, but under 5 px at 8 pt or on a low-resolution capture,
+    /// where the picture cannot tell them from a dot.
+    static let shrinkingCommands: Set<String> = ["check", "breve"]
 
     /// Accent commands in the LaTeX, in order, with the span they cover.
     static func claims(in latex: String) -> [Claim] {
@@ -106,11 +109,19 @@ public enum AccentInk {
         let marks = marks(in: image)
         var wideClaimed = claims.filter { $0.kind == .wide }.count
         var dotClaimed = claims.filter { $0.kind == .dot }.count
+        // a small `\check` shows up as a dot: a dot nothing else claims vouches for it
+        var vouched = min(claims.filter { shrinkingCommands.contains($0.command) }.count,
+                          max(0, wideClaimed - marks.wide), max(0, marks.dot - dotClaimed))
+        wideClaimed -= vouched
         guard wideClaimed > marks.wide || dotClaimed > marks.dot else { return latex }
 
         var remove = Set<Int>()     // indices into `claims`, innermost last
         for index in stride(from: claims.count - 1, through: 0, by: -1) {
             let claim = claims[index]
+            if vouched > 0, shrinkingCommands.contains(claim.command) {
+                vouched -= 1
+                continue
+            }
             switch claim.kind {
             case .wide where wideClaimed > marks.wide:
                 remove.insert(index)

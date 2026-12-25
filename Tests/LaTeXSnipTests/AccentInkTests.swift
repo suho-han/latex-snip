@@ -216,6 +216,21 @@ final class AccentInkTests: XCTestCase {
         XCTAssertEqual(AccentInk.verify(latex: #"\vec{x}"#, around: image), #"\vec{x}"#)
     }
 
+    /// At 8 pt or on a low-resolution capture these marks are 3 px wide and look
+    /// like a dot; a correct reading must survive that.
+    func testKeepsASmallCheckAndBreve() throws {
+        let image = try XCTUnwrap(picture(["#.#", ".#."], letter: (9, 9)))
+        XCTAssertEqual(AccentInk.verify(latex: #"\check{x}"#, around: image), #"\check{x}"#)
+        XCTAssertEqual(AccentInk.verify(latex: #"\breve{x}"#, around: image), #"\breve{x}"#)
+        XCTAssertEqual(AccentInk.verify(latex: #"\hat{\check{x}}"#, around: image), #"\check{x}"#,
+                       "one mark in the picture, so the invented hat goes")
+    }
+
+    func testStripsACheckThePictureDoesNotHave() throws {
+        let image = try XCTUnwrap(picture(["...", "..."], letter: (9, 9)))
+        XCTAssertEqual(AccentInk.verify(latex: #"\check{x}"#, around: image), "x")
+    }
+
     /// `\frac{1}{n}` misread as `n`: the rule above the letter has ink over it.
     func testAFractionBarIsNotAnAccent() throws {
         let numerator = Array(repeating: "....#######....", count: 12)
