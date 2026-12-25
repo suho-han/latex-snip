@@ -121,7 +121,7 @@ if arguments.contains("--help") || arguments.contains("-h") {
 }
 
 if arguments.contains("--version") {
-    printOut("LaTeXSnip 0.1.0")
+    printOut("LaTeXSnip \(RecognizerBackend.version)")
     exit(0)
 }
 
@@ -470,7 +470,7 @@ if arguments.contains("--demo-menu") {
         StatusMenuRow.appLifecycle(restart: {}, quit: {}),
     ]
     let content = StatusMenuContent(header: header, groups: groups,
-                                    footer: "LaTeXSnip 0.1.0 · 단축키와 엔진은 설정에서 바꿉니다")
+                                    footer: "LaTeXSnip \(RecognizerBackend.version) · 단축키와 엔진은 설정에서 바꿉니다")
     let height = content.fittingHeight()
     content.frame = NSRect(x: 0, y: 0, width: Brand.Metric.menuWidth, height: height)
 

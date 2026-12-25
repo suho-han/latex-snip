@@ -1,14 +1,15 @@
 #!/bin/bash
-# Publishes a release: version bump → build/sign → zip → tag → GitHub release.
+# Prepares a release: version bump → build/sign → zip → draft → approval request.
 #
 # 사용:
-#   ./scripts/release.sh 0.2.0            # 실제로 릴리스한다
+#   ./scripts/release.sh auto             # 다음 버전을 커밋에서 계산한다 (scripts/next-version.sh)
+#   ./scripts/release.sh 0.2.0            # 버전을 직접 정한다
 #   ./scripts/release.sh 0.2.0 --dry-run  # 무엇을 할지 출력만 한다
 #
-# 릴리스가 곧 업데이트 채널이다. 앱은 공개 릴리스 피드
-# (api.github.com/.../releases/latest)만 익명으로 확인하고, 태그가 없는 빌드
-# (개발 체크아웃 빌드)는 스스로를 교체하지 않는다. 그래서 릴리스는 반드시
-# ① 버전이 올라간 커밋 ② 그 커밋에 붙은 v<버전> 태그 ③ zip 자산 셋이 함께 있어야 한다.
+# 서명 인증서가 이 Mac 에만 있어서 빌드는 여기서 하고, 공개는 GitHub 에서 한다.
+# 이 스크립트는 초안만 올린다. main 의 버전 커밋·v<버전> 태그·공개 릴리스는
+# Actions 의 release 워크플로를 승인해야 만들어진다(scripts/publish-release.sh).
+# 앱은 공개 릴리스만 보므로 승인 전에는 아무도 새 빌드를 받지 않는다.
 set -eo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,15 +17,11 @@ cd "$ROOT"
 
 VERSION="$1"
 if [ -z "$VERSION" ]; then
-  echo "usage: scripts/release.sh <version> [--dry-run]   예: scripts/release.sh 0.2.0" >&2
+  echo "usage: scripts/release.sh <version|auto> [--dry-run]   예: scripts/release.sh 0.2.0" >&2
   exit 2
 fi
 DRY_RUN=0
 if [ "${2:-}" = "--dry-run" ]; then DRY_RUN=1; fi
-
-TAG="v$VERSION"
-ZIP="dist/LaTeXSnip-$VERSION.zip"
-NOTES="dist/release-notes-$VERSION.md"
 
 step() { echo; echo "=== $*"; }
 run() {
@@ -42,31 +39,58 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   git status --short
   exit 3
 fi
+/usr/bin/git fetch -q --tags --force origin main
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+  echo "main 이 원격과 다릅니다 — pull/push 로 맞춘 뒤 다시 실행하세요" >&2
+  exit 3
+fi
+REVIEWERS="$(gh api 'repos/{owner}/{repo}/environments/release' \
+  --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>/dev/null || true)"
+if ! [[ "$REVIEWERS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "GitHub 의 release 환경에 승인자가 없습니다 — Settings ▸ Environments ▸ release ▸ Required reviewers" >&2
+  exit 3
+fi
+
+if [ "$VERSION" = "auto" ]; then VERSION="$("$ROOT/scripts/next-version.sh")"; fi
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "버전은 X.Y.Z 로 적으세요: $VERSION" >&2
+  exit 2
+fi
+TAG="v$VERSION"
+RELEASE_BRANCH="release/$TAG"
+ZIP="dist/LaTeXSnip-$VERSION.zip"
+NOTES="dist/release-notes-$VERSION.md"
 CURRENT_VERSION="$(/usr/bin/sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/build-app.sh | head -1)"
-# 개발 중에는 버전을 올리지 않고 같은 번호의 릴리스를 다시 올린다(태그·릴리스 교체).
-REPLACE=0
+# 같은 번호로 다시 올리는 것은 버전이 넘어가지 않으므로 커밋 종류를 따지지 않는다.
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   if [ "$CURRENT_VERSION" != "$VERSION" ]; then
     echo "태그 $TAG 이 이미 있습니다 (지금 버전 $CURRENT_VERSION)" >&2
     exit 3
   fi
-  REPLACE=1
-  echo "  이미 $TAG 이 있습니다 — 같은 번호로 다시 올립니다(릴리스·태그 교체)"
+  echo "  이미 $TAG 이 있습니다 — 승인하면 같은 번호의 릴리스·태그를 교체합니다"
+else
+  "$ROOT/scripts/next-version.sh" >/dev/null
 fi
 echo "  체크아웃: $(git rev-parse --short HEAD) ($BRANCH)"
 echo "  지금 버전: $CURRENT_VERSION → 릴리스 버전: $VERSION"
-if [ -n "$(git log --oneline "origin/main..HEAD" 2>/dev/null)" ]; then
-  echo "  원격에 없는 커밋이 있습니다 — 릴리스 전에 push 하세요:"
-  git log --oneline "origin/main..HEAD" | head -5
-fi
 
-step "버전 고정: $VERSION"
+step "버전 고정: $VERSION ($RELEASE_BRANCH)"
+# The bump stays off main until the release is approved.
+if [ "$DRY_RUN" = "0" ]; then trap '/usr/bin/git checkout -q main' EXIT; fi
+run /usr/bin/git checkout -q -B "$RELEASE_BRANCH"
 if [ "$CURRENT_VERSION" = "$VERSION" ]; then
-  echo "  이미 $VERSION 이라 버전 커밋은 건너뜁니다 (첫 릴리스)"
+  echo "  이미 $VERSION 이라 버전 커밋은 건너뜁니다"
 else
-  run /usr/bin/sed -i '' "s/^VERSION=\".*\"$/VERSION=\"$VERSION\"/" scripts/build-app.sh
-  run /usr/bin/git -c commit.gpgsign=false add scripts/build-app.sh
-  run /usr/bin/git -c commit.gpgsign=false commit -m "release: $VERSION"
+  # The install links name the zip, so they move with the version.
+  for file in scripts/build-app.sh scripts/install.sh Sources/LaTeXSnip/Settings.swift \
+              README.md README.en.md docs/install.md docs/install.en.md; do
+    if [ "$DRY_RUN" = "1" ]; then echo "  (dry-run) $file: $CURRENT_VERSION → $VERSION"; continue; fi
+    TEXT="$(/usr/bin/sed -e "s/^VERSION=\".*\"\$/VERSION=\"$VERSION\"/" \
+      -e "s/static let version = \".*\"\$/static let version = \"$VERSION\"/" \
+      -e "s/LaTeXSnip-$CURRENT_VERSION\.zip/LaTeXSnip-$VERSION.zip/g" "$file")"
+    printf '%s\n' "$TEXT" > "$file"
+  done
+  run /usr/bin/git -c commit.gpgsign=false commit -qam "chore(release): $VERSION"
 fi
 
 step "빌드·서명"
@@ -102,40 +126,30 @@ else
   echo "  $NOTES ($(wc -l < "$NOTES" | tr -d ' ') 줄)"
 fi
 
-step "기존 릴리스 정리"
-if [ "$REPLACE" = "1" ]; then
-  if [ "$DRY_RUN" = "1" ]; then
-    echo "  (dry-run) gh release delete $TAG --yes --cleanup-tag=false"
-    echo "  (dry-run) git tag -d $TAG && git push origin :refs/tags/$TAG"
-  else
-    gh release delete "$TAG" --yes --cleanup-tag=false 2>/dev/null || true
-    /usr/bin/git tag -d "$TAG" >/dev/null 2>&1 || true
-    /usr/bin/git push origin ":refs/tags/$TAG" 2>/dev/null || true
-  fi
-else
-  echo "  (없음)"
-fi
-
-step "태그·푸시"
-run /usr/bin/git tag -a "$TAG" -m "LaTeXSnip $VERSION"
-run /usr/bin/git push origin main
-run /usr/bin/git push origin "$TAG"
-
-step "GitHub 릴리스"
+step "초안 올리기"
 if [ "$DRY_RUN" = "1" ]; then
-  echo "  (dry-run) gh release create $TAG $ZIP $ZIP.sha256 --title \"LaTeXSnip $VERSION\" --notes-file $NOTES"
+  echo "  (dry-run) git push -f origin $RELEASE_BRANCH"
+  echo "  (dry-run) gh release create $TAG $ZIP $ZIP.sha256 --draft"
+  echo "  (dry-run) gh workflow run release.yml -f version=$VERSION"
   echo
   echo "dry-run 끝. 실제로 만들려면 --dry-run 없이 다시 실행하세요."
   exit 0
 fi
-gh release create "$TAG" "$ZIP" "$ZIP.sha256" \
+SHA="$(git rev-parse HEAD)"
+/usr/bin/git push -q -f origin "$RELEASE_BRANCH"
+draft_ids() {
+  gh api 'repos/{owner}/{repo}/releases?per_page=100' \
+    --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"
+}
+# 승인되지 않은 같은 번호의 예전 초안은 버린다(공개된 릴리스는 건드리지 않는다).
+for id in $(draft_ids); do gh api -X DELETE "repos/{owner}/{repo}/releases/$id"; done
+gh release create "$TAG" "$ZIP" "$ZIP.sha256" --draft --target "$SHA" \
   --title "LaTeXSnip $VERSION" \
   --notes-file "$NOTES"
-echo
-echo "릴리스 완료: $TAG (자산 $ZIP)"
-if [ "$REPLACE" = "1" ]; then
-  echo "같은 번호를 다시 올렸습니다 — 설치본은 다음 확인(최대 6시간)에서 이 빌드로 갱신됩니다."
-  echo "바로 확인하려면 앱 메뉴 ▸ 업데이트 확인, 또는: LaTeXSnip --update-check"
-else
-  echo "설치: brew upgrade --cask latexsnip  또는  앱 메뉴 ▸ 업데이트 확인"
-fi
+RELEASE_ID="$(draft_ids)"
+
+step "승인 요청"
+gh workflow run release.yml --ref main -f version="$VERSION" -f release_id="$RELEASE_ID"
+echo "  아직 공개되지 않았습니다. 아래에서 'release $VERSION' ▸ Review deployments ▸ Approve and deploy 를 누르세요."
+echo "  $(gh repo view --json url --jq .url)/actions/workflows/release.yml"
+echo "  공개된 뒤: git pull  (버전 커밋이 main 에 들어옵니다)"

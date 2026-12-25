@@ -19,7 +19,7 @@ The app follows **releases only** (a checkout build never replaces itself).
 
 - Checks are on by default every 6 hours and make **one anonymous** request to `releases/latest` (no token is stored, so the repository has to stay public). If that API is blocked (60 requests/hour/IP) it retries against `releases.atom`, and the checksum is verified against the `…zip.sha256` asset uploaded alongside the zip.
 - Before applying it checks ① bundle id ② version ③ the sha256 the release declares ④ `codesign --verify --deep --strict` ⑤ the signing team (`XFC9GKL27H`); anything disagreeing changes nothing. A new build under the same version is recognised by the asset checksum (or the build time).
-- Publishing: `./scripts/release.sh 0.1.0` — while the version stays 0.1.0 this **replaces the tag, release and assets under the same number** (`REPLACE=1`). Commits after a release make checkout builds development builds, so re-publish to keep an installed copy in step.
+- Publishing: `./scripts/release.sh auto` on the Mac uploads a draft, and it **goes public only after someone approves it** in GitHub Actions. Commits after a release make checkout builds development builds.
 
 The full rules (CDN cache, fallback, swap confirmation) are in "Releases and auto-update — the full rules" below.
 
@@ -58,19 +58,31 @@ Rules of the road:
 - Menu bar: when a newer release exists, an item "Install update — version 0.2.0 is available" appears; otherwise "Check for updates" carries the last result.
 - **Release notes are read-only.** Settings ▸ **Updates** shows the newest release's notes exactly as the release published them (the `body` of `releases/latest`, or `<content>` from the Atom feed) — they can be selected and copied, never edited inside the app. The **GitHub repository** button in the same card opens the repository page, whose address comes from the feed (a fork build links to its own repository). Advanced ▸ **Release feed** is a fixed value for the same reason — to try another feed run `LaTeXSnip --release-feed <url>`.
 
+### When to ship
+
+- Everyday work collects on `dev`. `main` moves only from `dev`, and only once there is something worth shipping (the `main-gate` check).
+- **Third number** (0.1.0 → 0.1.1): small features and fixes, or a change that has to go out. It needs at least one `feat`, `fix`, `perf` or breaking commit; docs and cleanup alone never bump it.
+- **Second number** (0.1.x → 0.2.0): important feature changes only. It never moves automatically, so type the version yourself.
+
 ### Making a release
 
-    ./scripts/release.sh 0.2.0 --dry-run   # see what it would do
-    ./scripts/release.sh 0.2.0             # version commit → build+sign → zip → tag → gh release create
+    ./scripts/next-version.sh             # preview the next version
+    ./scripts/release.sh auto --dry-run   # see what it would do
+    ./scripts/release.sh auto             # build+sign → zip → draft → approval request
+    ./scripts/release.sh 0.2.0            # when the second number moves
 
-A release exists only when three things agree: **① a commit with the bumped version ② a `v<version>` tag on that commit ③ a `LaTeXSnip-<version>.zip` asset**. The script creates all three at once (and refuses to start unless you are on main with no uncommitted changes). The Homebrew cask points at the same zip, so only `version`/`sha256` in `packaging/latexsnip.rb.template` need updating.
+1. The signing certificate lives only on the Mac, so the build runs there from `main`. The script stops at a `release/v<version>` branch and a **draft release**.
+2. Open the run under GitHub ▸ Actions ▸ **release**, read the summary and press **Review deployments ▸ Approve and deploy**.
+3. The workflow then moves `main` to the version commit, tags it and publishes the draft. Afterwards run `git pull` on the Mac and merge `main` back into `dev` so it gets the version commit.
 
-### Re-publishing under the same number (the current practice)
+Until the approval `main`, the tag and the public release stay as they were, so no installed copy sees the new build. A rejected run leaves only the draft and the `release/v<version>` branch; running the script again with the same version replaces both.
 
-The app is still 0.1.0. Development ships by **re-uploading the same release number** instead of bumping versions.
+**One-time setup:** create Settings ▸ Environments ▸ `release` and add yourself under **Required reviewers**. Leave **Prevent self-review** off (with a single maintainer nobody could approve otherwise). Without a reviewer both the script and the workflow refuse to run.
 
-    ./scripts/release.sh 0.1.0      # move the tag to HEAD and re-upload the release and assets
+A release exists only when three things agree: **① a commit with the bumped version ② a `v<version>` tag on that commit ③ a `LaTeXSnip-<version>.zip` asset**. The Homebrew cask points at the same zip, so only `version`/`sha256` in `packaging/latexsnip.rb.template` need updating.
 
-- If a `v0.1.0` release already exists the script **uploads again under the same number** — it deletes the existing release and tag, retags the current commit and rebuilds the assets (`REPLACE=1`).
-- An installed copy treats the same version as "a new build" when the asset checksum (or the build time) differs, and updates itself.
-- **Careful: commits after a release turn checkout builds into development builds.** If HEAD is not on the `v0.1.0` tag the app is not eligible for auto-update (development builds are never replaced). To put it back on the release, move the tag with `./scripts/release.sh 0.1.0`, or hand the tag to the build: `LATEXSNIP_RELEASE_TAG=v0.1.0 ./scripts/build-app.sh`.
+### Re-publishing under the same number
+
+To replace a bad build without bumping, pass the current version (for example `./scripts/release.sh 0.1.0`). It needs the same approval, which then deletes the existing release and tag and puts the new build in their place. An installed copy treats the same version as "a new build" when the asset checksum (or the build time) differs, and updates itself.
+
+A checkout build whose HEAD is not on the release tag is a development build and is never auto-updated. To make it a release build, hand the tag to the build: `LATEXSNIP_RELEASE_TAG=v0.1.0 ./scripts/build-app.sh`.
