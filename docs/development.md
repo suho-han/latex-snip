@@ -5,7 +5,7 @@
 ## 구조
 
 <details>
-<summary>파일 목록 (Sources 49 · 테스트 25 · scripts 17)</summary>
+<summary>파일 목록 (Sources 49 · 테스트 25 · scripts 19)</summary>
 
     Sources/LaTeXSnip/        49개 파일
       main.swift              CLI 진입점 + 앱 부트스트랩 + --help
@@ -58,7 +58,7 @@
       ReleaseInstaller.swift  zip 내려받기 → 서명·버전·체크섬 검증 → 번들 교체
       UpdateScheduler.swift   주기 확인 타이머 + 자동 업데이트 정책
     Tests/LaTeXSnipTests/     25개 파일 · 237개 테스트 (2개는 로컬 코퍼스 PNG 가 있을 때만)
-    scripts/                  build-app.sh, install.sh, release.sh, regress.sh + regress.py + regress-baseline.json,
+    scripts/                  build-app.sh, install.sh, release.sh, next-version.sh, publish-release.sh, regress.sh + regress.py + regress-baseline.json,
                               cask-verify.sh, make-icon.sh, make-icon.swift, make-demo-gif.swift,
                               extract-equations.swift, formula-benchmark.py, frac-benchmark.py,
                               script-benchmark.py, style-benchmark.py, sqrt-benchmark.py, glyph-style-train.py
@@ -71,6 +71,6 @@
 
     /usr/bin/xcrun swift test       # 237개
     ./scripts/build-app.sh && ./scripts/install.sh
-    ./scripts/release.sh 0.1.0      # 태그 + zip + gh release
+    ./scripts/release.sh auto       # 빌드 → 초안 → GitHub 승인 후 공개
     ./scripts/regress.sh [--update] # 회귀 게이트(설치본으로 고정 코퍼스 실행)
     LaTeXSnip --update-check        # 설치본 vs 최신 릴리스

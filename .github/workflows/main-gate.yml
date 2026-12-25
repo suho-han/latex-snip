@@ -1,0 +1,33 @@
+name: main-gate
+
+# main only moves from dev, and only when dev holds something worth shipping
+# (feat, fix, perf or breaking). See AGENTS.md.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  main-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if ! git ls-remote --exit-code --heads origin dev >/dev/null; then
+            echo "::notice::dev 브랜치가 아직 없어 검사를 건너뜁니다"
+            exit 0
+          fi
+          if [ "$HEAD_REF" != "dev" ] || [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::main 에는 dev 에서만 올립니다 — 이 PR 의 base 를 dev 로 바꾸세요"
+            exit 1
+          fi
+          scripts/next-version.sh --check origin/main..HEAD

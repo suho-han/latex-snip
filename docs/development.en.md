@@ -5,7 +5,7 @@ File layout, development commands, regression gate.
 ## Layout
 
 <details>
-<summary>file list (Sources 49 · tests 25 · scripts 17)</summary>
+<summary>file list (Sources 49 · tests 25 · scripts 19)</summary>
 
     Sources/LaTeXSnip/        49 files
       main.swift              CLI entry point + app bootstrap + --help
@@ -58,7 +58,7 @@ File layout, development commands, regression gate.
       ReleaseInstaller.swift  zip download → verification → bundle swap
       UpdateScheduler.swift   periodic check timer + auto-update policy
     Tests/LaTeXSnipTests/     25 files · 237 tests (2 only run with the local corpus PNGs)
-    scripts/                  build-app.sh, install.sh, release.sh, regress.sh + regress.py + regress-baseline.json,
+    scripts/                  build-app.sh, install.sh, release.sh, next-version.sh, publish-release.sh, regress.sh + regress.py + regress-baseline.json,
                               cask-verify.sh, make-icon.sh, make-icon.swift, make-demo-gif.swift,
                               extract-equations.swift, formula-benchmark.py, frac-benchmark.py,
                               script-benchmark.py, style-benchmark.py, sqrt-benchmark.py, glyph-style-train.py
@@ -71,6 +71,6 @@ File layout, development commands, regression gate.
 
     /usr/bin/xcrun swift test       # 237 tests
     ./scripts/build-app.sh && ./scripts/install.sh
-    ./scripts/release.sh 0.1.0      # tag + zip + gh release
+    ./scripts/release.sh auto       # build → draft → public after GitHub approval
     ./scripts/regress.sh [--update] # regression gate (fixed corpus, installed build)
     LaTeXSnip --update-check        # installed copy vs newest release
