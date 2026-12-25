@@ -5,9 +5,9 @@
 ## 구조
 
 <details>
-<summary>파일 목록 (Sources 49 · 테스트 25 · scripts 19)</summary>
+<summary>파일 목록 (Sources 51 · 테스트 26 · scripts 19)</summary>
 
-    Sources/LaTeXSnip/        49개 파일
+    Sources/LaTeXSnip/        51개 파일
       main.swift              CLI 진입점 + 앱 부트스트랩 + --help
       AppBootstrap.swift      메뉴 막대 아이콘, 메뉴 상태 모델, 권한 안내
       Brand.swift             자체 UI 토큰(색·타이포·패널·아이콘) + 카드/구분선
@@ -16,6 +16,8 @@
       SelectionOverlay.swift  화면별 오버레이 창 + 2-click 러버밴드
       SelectionActionBar.swift ✅ 변환 / 🔄 다시 선택 / ❌ 취소 바
       PreviewPanel.swift      복사 후 렌더 미리보기 패널
+      SnipQueue.swift         캡처를 받아 두고 한 번에 하나씩 변환하는 대기열
+      SnipListPanel.swift     이어서 캡처한 수식 목록 패널
       SnipController.swift    한 번의 캡처 오케스트레이션 + HUD
       SnipPipeline.swift      크롭→인식 공용 경로 (앱과 --simulate-snip 이 같은 코드)
       Geometry.swift          포인트↔픽셀 변환 (순수 함수, 테스트 대상)
@@ -57,7 +59,7 @@
       ReleaseFeed.swift       릴리스 버전 파싱 + API/Atom 피드
       ReleaseInstaller.swift  zip 내려받기 → 서명·버전·체크섬 검증 → 번들 교체
       UpdateScheduler.swift   주기 확인 타이머 + 자동 업데이트 정책
-    Tests/LaTeXSnipTests/     25개 파일 · 240개 테스트 (2개는 로컬 코퍼스 PNG 가 있을 때만)
+    Tests/LaTeXSnipTests/     26개 파일 · 250개 테스트 (2개는 로컬 코퍼스 PNG 가 있을 때만)
     scripts/                  build-app.sh, install.sh, release.sh, next-version.sh, publish-release.sh, regress.sh + regress.py + regress-baseline.json,
                               cask-verify.sh, make-icon.sh, make-icon.swift, make-demo-gif.swift,
                               extract-equations.swift, formula-benchmark.py, frac-benchmark.py,
@@ -69,7 +71,7 @@
 
 ## 개발
 
-    /usr/bin/xcrun swift test       # 240개
+    /usr/bin/xcrun swift test       # 250개
     ./scripts/build-app.sh && ./scripts/install.sh
     ./scripts/release.sh auto       # 빌드 → 초안 → GitHub 승인 후 공개
     ./scripts/regress.sh [--update] # 회귀 게이트(설치본으로 고정 코퍼스 실행)

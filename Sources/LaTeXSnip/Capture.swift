@@ -29,8 +29,9 @@ public enum ScreenCapture {
     @discardableResult
     public static func requestPermission() -> Bool { CGRequestScreenCaptureAccess() }
 
-    /// Native-resolution screenshot of one display, through ScreenCaptureKit.
-    public static func captureDisplay(id: CGDirectDisplayID) async throws -> CGImage {
+    /// Native-resolution screenshot of one display, through ScreenCaptureKit,
+    /// without the windows in `excluded`.
+    public static func captureDisplay(id: CGDirectDisplayID, excluding excluded: Set<CGWindowID> = []) async throws -> CGImage {
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -46,7 +47,7 @@ public enum ScreenCapture {
             throw CaptureError.displayNotFound(id)
         }
 
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { excluded.contains($0.windowID) })
         let config = SCStreamConfiguration()
         let pixelWidth = CGDisplayPixelsWide(id)
         let pixelHeight = CGDisplayPixelsHigh(id)
@@ -63,12 +64,12 @@ public enum ScreenCapture {
     }
 
     /// Every online display, keyed by CGDirectDisplayID.
-    public static func captureAllDisplays() async -> [CGDirectDisplayID: CGImage] {
+    public static func captureAllDisplays(excluding excluded: Set<CGWindowID> = []) async -> [CGDirectDisplayID: CGImage] {
         var result: [CGDirectDisplayID: CGImage] = [:]
         for screen in NSScreen.screens {
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { continue }
             let id = CGDirectDisplayID(number.uint32Value)
-            if let image = try? await captureDisplay(id: id) {
+            if let image = try? await captureDisplay(id: id, excluding: excluded) {
                 result[id] = image
             }
         }
@@ -421,6 +422,14 @@ public enum ImageTools {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw CaptureError.underlying("이미지를 열 수 없습니다: \(url.path)")
+        }
+        return image
+    }
+
+    static func decoded(_ data: Data) throws -> CGImage {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw CaptureError.underlying("이미지를 열 수 없습니다")
         }
         return image
     }

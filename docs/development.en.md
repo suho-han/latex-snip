@@ -5,9 +5,9 @@ File layout, development commands, regression gate.
 ## Layout
 
 <details>
-<summary>file list (Sources 49 · tests 25 · scripts 19)</summary>
+<summary>file list (Sources 51 · tests 26 · scripts 19)</summary>
 
-    Sources/LaTeXSnip/        49 files
+    Sources/LaTeXSnip/        51 files
       main.swift              CLI entry point + app bootstrap + --help
       AppBootstrap.swift      menu bar icon, menu state model, permission guidance
       Brand.swift             design tokens + cards/dividers
@@ -16,6 +16,8 @@ File layout, development commands, regression gate.
       SelectionOverlay.swift  one overlay window per display + two-click rubber band
       SelectionActionBar.swift ✅ Convert / 🔄 Select again / ❌ Cancel bar
       PreviewPanel.swift      the rendered preview shown after copying
+      SnipQueue.swift         holds confirmed captures and converts them one at a time
+      SnipListPanel.swift     the list of formulas captured in a row
       SnipController.swift    orchestration of one snip + HUD
       SnipPipeline.swift      shared crop→recognise path (app and --simulate-snip)
       Geometry.swift          points↔pixels (pure functions, unit-tested)
@@ -57,7 +59,7 @@ File layout, development commands, regression gate.
       ReleaseFeed.swift       release version parsing + API/Atom feeds
       ReleaseInstaller.swift  zip download → verification → bundle swap
       UpdateScheduler.swift   periodic check timer + auto-update policy
-    Tests/LaTeXSnipTests/     25 files · 240 tests (2 only run with the local corpus PNGs)
+    Tests/LaTeXSnipTests/     26 files · 250 tests (2 only run with the local corpus PNGs)
     scripts/                  build-app.sh, install.sh, release.sh, next-version.sh, publish-release.sh, regress.sh + regress.py + regress-baseline.json,
                               cask-verify.sh, make-icon.sh, make-icon.swift, make-demo-gif.swift,
                               extract-equations.swift, formula-benchmark.py, frac-benchmark.py,
@@ -69,7 +71,7 @@ File layout, development commands, regression gate.
 
 ## Development
 
-    /usr/bin/xcrun swift test       # 240 tests
+    /usr/bin/xcrun swift test       # 250 tests
     ./scripts/build-app.sh && ./scripts/install.sh
     ./scripts/release.sh auto       # build → draft → public after GitHub approval
     ./scripts/regress.sh [--update] # regression gate (fixed corpus, installed build)

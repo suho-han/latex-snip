@@ -41,6 +41,7 @@ Other ways to install, plus how signing and permissions work, are in **[docs/ins
 ## Using it
 
 - Press **⌘⇧X** and the screen freezes. **Double-click** the formula and press Enter — the result is copied to the clipboard and shown in a preview.
+- No need to wait for a conversion: keep capturing, they are read in order, and several in a row appear as a **list**. Click a formula to copy it.
 - The `∫` menu holds capture · copy/preview the last result · recent conversions · check for updates · settings · quit.
 - Recognition happens **on the machine** (Apple Intelligence). An external AI is called only when you pick one in Settings.
 - When a result looks wrong, **Select again** in the preview retakes it on the same frozen screen.

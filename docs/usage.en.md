@@ -9,7 +9,8 @@ The menu bar panel, the settings window, the recognition engines and the behavio
 3. **Selection** — one line at the top of the screen says what to do. First click is one corner, second click the opposite one (dragging works too). `Esc` cancels.
 4. **Recognition** — the default is the **Apple on-device model** (FoundationModels, runs on the machine) — nothing goes over the network. `codex`/`openai` are called only when you pick them in Settings.
 5. **Confirm / retake** — a `✅ Convert ⏎` / `🔄 Select again R` / `❌ Cancel Esc` bar appears.
-6. **Copy and verify** — `LatexSanitizer` strips the wrapping (code fences, `$`, `\documentclass`) and writes to `NSPasteboard`; the result is rendered by the mini LaTeX renderer and the preview badge reports the real clipboard state (`Copy again` = ⌘C).
+6. **Queue** — a formula you confirm with `Convert` joins a queue that is read one at a time, in capture order. The next formula can be captured while an earlier one is still converting.
+7. **Copy and verify** — `LatexSanitizer` strips the wrapping (code fences, `$`, `\documentclass`) and writes to `NSPasteboard`; the result is rendered by the mini LaTeX renderer and the preview badge reports the real clipboard state (`Copy again` = ⌘C).
 
 Cleanup and repair never trust the raw output: blank-crop gate → 2× upscale → cross-check → nested fraction reassembly → superscript/tail re-reads → accent, bold, upright, delimiter and style repairs → radical scope repair. The reasoning, safeguards and measurements for each step are in **[docs/reference.en.md](reference.en.md)**.
 
@@ -45,6 +46,8 @@ After the first click a yellow crosshair appears; once a region is captured a si
 - **Convert** (Enter): recognise → copy to clipboard → render preview
 - **Select again** (R): drop the selection, capture the screen again
 - **Cancel** (Esc): do nothing and quit
+- **Several in a row**: capturing again within 20 seconds of the last capture or result shows a **list** at the top right of the screen instead of the preview. Each formula shows waiting, converting, its result or a failure; click a result to copy it, or **모두 복사** (copy all) to copy every finished one, one per line. The list goes away 12 seconds after the last one finishes (it stays while the pointer is on it), and closing it does not stop the conversions
+- The clipboard gets the formula that finished last. If you pick one from the list while others are converting, the ones already waiting do not overwrite it
 - Preview ▸ **Copy again** (⌘C): write the same value to the clipboard again
 - Menu ▸ **Preview last result** (⌘P): render the last result again
 - Errors go to the HUD at the bottom of the screen and to `~/Library/Logs/LaTeXSnip.log`. The log keeps only the **first 60 characters** of a result (never the whole formula) and rolls over to `.1.log` past 1 MB.

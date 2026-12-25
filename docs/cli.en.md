@@ -14,6 +14,6 @@ The executable inside the app bundle is also a CLI (for tests and automation). `
     LaTeXSnip --backend applemodel|openai|codex --prompt "..."
     LaTeXSnip --recognize f.png --no-fix --no-verify --scale 1     # change repair/cross-check/scale for this run
     LaTeXSnip --ink-stats f.png | --bold-stats | --accent-stats | --upright-stats | --radical-stats | --style-stats
-    LaTeXSnip --demo-menu --snapshot m.png | --demo-settings [--advanced] --snapshot s.png | --demo-ui
+    LaTeXSnip --demo-menu --snapshot m.png | --demo-settings [--advanced] --snapshot s.png | --demo-list --snapshot l.png | --demo-ui
 
 `--recognize` reports `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=` and `prose=` on stderr.
