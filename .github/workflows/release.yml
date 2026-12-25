@@ -1,0 +1,63 @@
+name: release
+
+# scripts/release.sh builds and signs on the Mac that holds the certificate,
+# uploads a draft and starts this workflow. Nothing is public until a reviewer
+# of the "release" environment approves the second job.
+
+run-name: "release ${{ inputs.version }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "버전 (scripts/release.sh 가 채웁니다)"
+        required: true
+      release_id:
+        description: "초안 릴리스 id (scripts/release.sh 가 채웁니다)"
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read # reading the environment's reviewers
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  VERSION: ${{ inputs.version }}
+  RELEASE_ID: ${{ inputs.release_id }}
+
+jobs:
+  inspect:
+    name: 초안 검사
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.draft.outputs.sha }}
+      digest: ${{ steps.draft.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: draft
+        run: scripts/publish-release.sh inspect
+
+  publish:
+    name: 승인 후 공개
+    needs: inspect
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Configure tagger identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - env:
+          EXPECTED_SHA: ${{ needs.inspect.outputs.sha }}
+          EXPECTED_DIGEST: ${{ needs.inspect.outputs.digest }}
+        run: scripts/publish-release.sh publish

@@ -6,7 +6,8 @@
 set -eo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CASK="$ROOT/dist/latexsnip.rb"
-ZIP="$ROOT/dist/LaTeXSnip-0.1.0.zip"
+VERSION="$(/usr/bin/sed -n 's/^VERSION="\(.*\)"$/\1/p' "$ROOT/scripts/build-app.sh" | head -1)"
+ZIP="$ROOT/dist/LaTeXSnip-$VERSION.zip"
 TAP="local/latexsnip-test"
 export HOMEBREW_NO_AUTO_UPDATE=1
 
@@ -18,7 +19,7 @@ brew tap-new "$TAP" >/dev/null 2>&1 || true
 TAPDIR="$(brew --repository)/Library/Taps/local/homebrew-latexsnip-test"
 mkdir -p "$TAPDIR/Casks"
 /usr/bin/sed -e "s|https://github.com/suho-han/latex-snip/releases/download/v#{[a-z]*}/LaTeXSnip-#{[a-z]*}.zip|file://$ZIP|" \
-             -e "s/__VERSION__/0.1.0/" "$CASK" > "$TAPDIR/Casks/latexsnip.rb"
+             -e "s/__VERSION__/$VERSION/" "$CASK" > "$TAPDIR/Casks/latexsnip.rb"
 /usr/bin/sed -i '' -e "s/sha256 \".*\"/sha256 \"$SHA\"/" "$TAPDIR/Casks/latexsnip.rb"
 
 /usr/bin/xattr -cr /Applications/LaTeXSnip.app 2>/dev/null || true
