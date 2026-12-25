@@ -48,18 +48,13 @@ final class SnipQueue {
         }
     }
 
-    /// What the queue last put on the clipboard.
-    enum Copied: Equatable {
-        case nothing
-        case item(Int)
-        case all
-    }
-
     /// A capture this soon after the last activity joins the same batch.
     static let batchWindow: TimeInterval = 20
 
     private(set) var items: [Item] = []
-    private(set) var copied: Copied = .nothing
+    /// The items in the queue's last clipboard write. Ids, not "all": a formula
+    /// that finishes after "copy all" is not on the clipboard.
+    private(set) var copied: Set<Int> = []
 
     /// Any state change; the UI redraws from `items`.
     var onChange: () -> Void = {}
@@ -90,7 +85,7 @@ final class SnipQueue {
     func enqueue(png: Data, rect: CGRect, screen: CGRect) -> Int {
         if !hasUnfinished, now().timeIntervalSince(lastActivity) > Self.batchWindow {
             items.removeAll()
-            copied = .nothing
+            copied = []
         }
         let id = nextID
         nextID += 1
@@ -108,7 +103,7 @@ final class SnipQueue {
         pickedThrough = items.last?.id ?? id
         let ok = copy(latex)
         items[index].copyFailed = !ok
-        copied = ok ? .item(id) : .nothing
+        copied = ok ? [id] : []
         onChange()
         return ok
     }
@@ -116,11 +111,11 @@ final class SnipQueue {
     /// Copies every finished result, one per line, in capture order.
     @discardableResult
     func pickAll() -> Bool {
-        let all = finishedLatex
-        guard !all.isEmpty else { return false }
+        let finished = items.filter { $0.latex != nil }
+        guard !finished.isEmpty else { return false }
         pickedThrough = items.last?.id ?? 0
-        let ok = copy(all.joined(separator: "\n"))
-        copied = ok ? .all : .nothing
+        let ok = copy(finishedLatex.joined(separator: "\n"))
+        copied = ok ? Set(finished.map(\.id)) : []
         onChange()
         return ok
     }
@@ -153,7 +148,7 @@ final class SnipQueue {
             // not stick is reported, not assumed.
             let ok = copy(latex)
             items[index].copyFailed = !ok
-            copied = ok ? .item(id) : .nothing
+            copied = ok ? [id] : []
         }
         lastActivity = now()
         onFinish(items[index])

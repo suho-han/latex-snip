@@ -189,7 +189,7 @@ public final class SnipController {
             lastSelectionScreenRect = item.rect
             lastScreenFrame = item.screen
             lastError = item.copyFailed ? "클립보드에 복사하지 못했습니다" : nil
-            Log.shared.write("queue: item \(item.id) done copied=\(queue.copied == .item(item.id)) of \(queue.items.count)")
+            Log.shared.write("queue: item \(item.id) done copied=\(queue.copied.contains(item.id)) of \(queue.items.count)")
         case .failed(let message):
             lastError = message
         case .waiting, .converting:

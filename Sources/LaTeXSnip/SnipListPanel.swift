@@ -33,7 +33,7 @@ final class SnipListPanel {
     }
 
     /// `autoHideAfter` nil keeps the list open, for as long as something converts.
-    func show(items: [SnipQueue.Item], copied: SnipQueue.Copied, on screen: CGRect, autoHideAfter: TimeInterval?) {
+    func show(items: [SnipQueue.Item], copied: Set<Int>, on screen: CGRect, autoHideAfter: TimeInterval?) {
         content.update(items: items, copied: copied)
         let size = content.fittingSize
         // A corner, not the selection: the next formula is usually right beside
@@ -148,16 +148,17 @@ final class SnipListContentView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func update(items: [SnipQueue.Item], copied: SnipQueue.Copied) {
+    func update(items: [SnipQueue.Item], copied: Set<Int>) {
+        let readable = items.filter { $0.latex != nil }
         let unfinished = items.filter { !$0.state.isFinished }.count
         if unfinished > 0 {
             titleLabel.stringValue = "변환 중 · \(items.count)개 중 \(items.count - unfinished)개 완료"
-        } else if copied == .all {
+        } else if readable.count > 1, copied == Set(readable.map(\.id)) {
             titleLabel.stringValue = "수식 \(items.count)개 · 모두 복사됨"
         } else {
             titleLabel.stringValue = "수식 \(items.count)개 · 눌러서 복사"
         }
-        copyAll.isHidden = items.filter { $0.latex != nil }.count < 2
+        copyAll.isHidden = readable.count < 2
 
         let shown = items.suffix(SnipListPanel.maxRows)
         let hiddenCount = items.count - shown.count
@@ -166,8 +167,7 @@ final class SnipListContentView: NSView {
 
         rows.forEach { $0.removeFromSuperview() }
         rows = shown.map { item in
-            let isCopied = copied == .item(item.id) || (copied == .all && item.latex != nil)
-            let row = SnipListRowView(item: item, isCopied: isCopied)
+            let row = SnipListRowView(item: item, isCopied: copied.contains(item.id))
             row.onClick = { [weak self] in self?.onPick?(item.id) }
             return row
         }

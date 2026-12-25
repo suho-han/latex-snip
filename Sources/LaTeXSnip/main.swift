@@ -517,7 +517,7 @@ if arguments.contains("--demo-list") {
         SnipQueue.Item(id: $0.offset, png: Data(), rect: .zero, screen: screen, state: $0.element)
     }
     let list = SnipListPanel()
-    list.show(items: items, copied: .item(arguments.contains("--finished") ? 3 : 1), on: screen, autoHideAfter: nil)
+    list.show(items: items, copied: [arguments.contains("--finished") ? 3 : 1], on: screen, autoHideAfter: nil)
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
         let size = list.contentView.bounds.size
         var note = "visible=\(list.isVisible) size=\(Int(size.width))x\(Int(size.height))"

@@ -78,7 +78,7 @@ final class SnipQueueTests: XCTestCase {
         XCTAssertEqual(model.started, ["a", "b", "c"])
         XCTAssertEqual(queue.finishedLatex, ["a", "b", "c"])
         XCTAssertEqual(clipboard, ["a", "b", "c"], "the last result ends up on the clipboard")
-        XCTAssertEqual(queue.copied, .item(queue.items[2].id))
+        XCTAssertEqual(queue.copied, [queue.items[2].id])
         XCTAssertFalse(queue.hasUnfinished)
     }
 
@@ -97,7 +97,7 @@ final class SnipQueueTests: XCTestCase {
         clock += SnipQueue.batchWindow + 1
         capture("b")
         XCTAssertEqual(queue.items.count, 1)
-        XCTAssertEqual(queue.copied, .nothing)
+        XCTAssertTrue(queue.copied.isEmpty)
     }
 
     func testCapturesCloseTogetherShareAList() async throws {
@@ -119,7 +119,7 @@ final class SnipQueueTests: XCTestCase {
         XCTAssertTrue(queue.pick(first))
         try await finish("b")
         XCTAssertEqual(clipboard, ["a", "a"])
-        XCTAssertEqual(queue.copied, .item(first))
+        XCTAssertEqual(queue.copied, [first])
 
         capture("c")
         try await finish("c")
@@ -134,7 +134,24 @@ final class SnipQueueTests: XCTestCase {
         try await finish("c")
         XCTAssertTrue(queue.pickAll())
         XCTAssertEqual(clipboard.last, "a\nc")
-        XCTAssertEqual(queue.copied, .all)
+        XCTAssertEqual(queue.copied, [queue.items[0].id, queue.items[2].id])
+    }
+
+    func testAResultAfterCopyAllIsNotShownAsCopied() async throws {
+        ["a", "b", "c"].forEach { capture($0) }
+        try await finish("a")
+        try await finish("b")
+        XCTAssertTrue(queue.pickAll())
+        try await finish("c")
+        XCTAssertEqual(clipboard.last, "a\nb", "the user's copy stays on the clipboard")
+
+        let view = SnipListContentView()
+        view.update(items: queue.items, copied: queue.copied)
+        XCTAssertEqual(view.rows.map(\.status), ["✓ 복사됨", "✓ 복사됨", nil])
+        XCTAssertEqual(view.title, "수식 3개 · 눌러서 복사")
+        XCTAssertTrue(queue.pickAll())
+        view.update(items: queue.items, copied: queue.copied)
+        XCTAssertEqual(view.title, "수식 3개 · 모두 복사됨")
     }
 
     func testARefusedCopyIsReported() async throws {
@@ -142,7 +159,7 @@ final class SnipQueueTests: XCTestCase {
         let id = capture("a")
         try await finish("a")
         XCTAssertTrue(queue.items[0].copyFailed)
-        XCTAssertEqual(queue.copied, .nothing)
+        XCTAssertTrue(queue.copied.isEmpty)
         clipboardWorks = true
         XCTAssertTrue(queue.pick(id))
         XCTAssertFalse(queue.items[0].copyFailed)
@@ -154,7 +171,7 @@ final class SnipQueueTests: XCTestCase {
             SnipQueue.Item(id: $0.offset, png: Data(), rect: .zero, screen: .zero, state: $0.element)
         }
         let view = SnipListContentView()
-        view.update(items: items, copied: .item(0))
+        view.update(items: items, copied: [0])
         XCTAssertEqual(view.title, "변환 중 · 4개 중 2개 완료")
         XCTAssertEqual(view.rows.map(\.status), ["✓ 복사됨", "실패", "변환 중…", "대기 중"])
         XCTAssertEqual(view.rows.map(\.detail), ["확인", "못 읽음", nil, nil])
@@ -170,7 +187,7 @@ final class SnipQueueTests: XCTestCase {
             SnipQueue.Item(id: $0, png: Data(), rect: .zero, screen: .zero, state: .waiting)
         }
         let view = SnipListContentView()
-        view.update(items: items, copied: .nothing)
+        view.update(items: items, copied: [])
         XCTAssertEqual(view.rows.map(\.item.id), Array(3..<11))
     }
 }

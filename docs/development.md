@@ -59,7 +59,7 @@
       ReleaseFeed.swift       릴리스 버전 파싱 + API/Atom 피드
       ReleaseInstaller.swift  zip 내려받기 → 서명·버전·체크섬 검증 → 번들 교체
       UpdateScheduler.swift   주기 확인 타이머 + 자동 업데이트 정책
-    Tests/LaTeXSnipTests/     26개 파일 · 252개 테스트 (2개는 로컬 코퍼스 PNG 가 있을 때만)
+    Tests/LaTeXSnipTests/     26개 파일 · 253개 테스트 (2개는 로컬 코퍼스 PNG 가 있을 때만)
     scripts/                  build-app.sh, install.sh, release.sh, next-version.sh, publish-release.sh, regress.sh + regress.py + regress-baseline.json,
                               cask-verify.sh, make-icon.sh, make-icon.swift, make-demo-gif.swift,
                               extract-equations.swift, formula-benchmark.py, frac-benchmark.py,
@@ -71,7 +71,7 @@
 
 ## 개발
 
-    /usr/bin/xcrun swift test       # 252개
+    /usr/bin/xcrun swift test       # 253개
     ./scripts/build-app.sh && ./scripts/install.sh
     ./scripts/release.sh auto       # 빌드 → 초안 → GitHub 승인 후 공개
     ./scripts/regress.sh [--update] # 회귀 게이트(설치본으로 고정 코퍼스 실행)
