@@ -115,6 +115,7 @@ final class SnipListContentView: NSView {
 
         let header = NSStackView(views: [titleLabel, copyAll, close])
         header.spacing = 6
+        header.distribution = .fill
         header.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 10)
         rowStack.orientation = .vertical
         rowStack.spacing = 0
@@ -259,10 +260,19 @@ final class SnipListButton: SnipListControl {
 final class SnipListRowView: SnipListControl {
     let item: SnipQueue.Item
     let isCopied: Bool
+    /// `FormulaGlyph` keeps a blank edge around the ink; shifted out so formulas
+    /// line up with the text of the other rows.
+    private static let glyphPadding: CGFloat = 6
+    private static let maxFormulaHeight: CGFloat = 46
+    private let formula: FormulaGlyph.Entry?
+    /// Height of the row without the second line.
+    private let bodyHeight: CGFloat
 
     init(item: SnipQueue.Item, isCopied: Bool) {
         self.item = item
         self.isCopied = isCopied
+        formula = item.latex.flatMap { FormulaGlyph.prepared($0) }
+        bodyHeight = max(40, min(Self.maxFormulaHeight, formula?.displaySize.height ?? 0) + 10)
         super.init(frame: .zero)
         setAccessibilityLabel([item.latex, status, detail].compactMap { $0 }.joined(separator: ", "))
         toolTip = tip
@@ -306,7 +316,19 @@ final class SnipListRowView: SnipListControl {
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: item.latex != nil && detail != nil ? 56 : 40)
+        NSSize(width: NSView.noIntrinsicMetric, height: item.latex != nil && detail != nil ? bodyHeight + 16 : bodyHeight)
+    }
+
+    /// Up to two lines: a failure says what to do next, so it should not be cut.
+    private func drawMessage(_ message: String, width: CGFloat) {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byWordWrapping
+        let text = NSAttributedString(string: message, attributes: [
+            .font: Brand.Font.caption(11), .foregroundColor: Brand.textMuted, .paragraphStyle: style,
+        ])
+        let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        let height = min(30, ceil(text.boundingRect(with: NSSize(width: width, height: 30), options: options).height))
+        text.draw(with: NSRect(x: 14, y: (bodyHeight - height) / 2, width: width, height: height), options: options)
     }
 
     private var statusColor: NSColor {
@@ -329,15 +351,14 @@ final class SnipListRowView: SnipListControl {
             let font = Brand.Font.caption(11)
             let width = ceil((status as NSString).size(withAttributes: [.font: font]).width) + 2
             Brand.draw(status, font: font, color: statusColor,
-                       in: NSRect(x: right - width, y: 0, width: width, height: 40), alignment: .right)
+                       in: NSRect(x: right - width, y: 0, width: width, height: bodyHeight), alignment: .right)
             right -= width + 10
         }
         let textWidth = max(20, right - 14)
 
         guard let latex = item.latex else {
             if let detail {
-                Brand.draw(detail, font: Brand.Font.caption(11), color: Brand.textMuted,
-                           in: NSRect(x: 14, y: 0, width: textWidth, height: bounds.height))
+                drawMessage(detail, width: textWidth)
             } else {
                 // 아직 읽지 않은 수식 자리
                 Brand.surfaceHigh.setFill()
@@ -345,21 +366,21 @@ final class SnipListRowView: SnipListControl {
             }
             return
         }
-        if let entry = FormulaGlyph.prepared(latex) {
+        if let entry = formula {
             let natural = entry.displaySize
-            let scale = min(1, 30 / natural.height, textWidth / natural.width)
+            let scale = min(1, Self.maxFormulaHeight / natural.height, textWidth / natural.width)
             let size = NSSize(width: natural.width * scale, height: natural.height * scale)
-            let rect = NSRect(x: 14, y: (40 - size.height) / 2, width: size.width, height: size.height)
+            let rect = NSRect(x: 14 - Self.glyphPadding * scale, y: (bodyHeight - size.height) / 2, width: size.width, height: size.height)
             // respectFlipped keeps the picture upright in this flipped view
             NSImage(cgImage: entry.image, size: size)
                 .draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         } else {
             Brand.draw(latex, font: Brand.Font.mono(11), color: Brand.text,
-                       in: NSRect(x: 14, y: 0, width: textWidth, height: 40))
+                       in: NSRect(x: 14, y: 0, width: textWidth, height: bodyHeight))
         }
         if let detail {
             Brand.draw(detail, font: Brand.Font.caption(10.5), color: Brand.warn,
-                       in: NSRect(x: 14, y: 37, width: bounds.width - 28, height: 15))
+                       in: NSRect(x: 14, y: bodyHeight - 3, width: bounds.width - 28, height: 15))
         }
     }
 }

@@ -49,8 +49,11 @@ public enum ScreenCapture {
 
         let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { excluded.contains($0.windowID) })
         let config = SCStreamConfiguration()
-        let pixelWidth = CGDisplayPixelsWide(id)
-        let pixelHeight = CGDisplayPixelsHigh(id)
+        // CGDisplayPixelsWide answers in points on a Retina mode (1710 on a 3420 px
+        // screen), which halved every capture; the display mode knows the pixels.
+        let mode = CGDisplayCopyDisplayMode(id)
+        let pixelWidth = mode?.pixelWidth ?? CGDisplayPixelsWide(id)
+        let pixelHeight = mode?.pixelHeight ?? CGDisplayPixelsHigh(id)
         config.width = pixelWidth > 0 ? pixelWidth : display.width
         config.height = pixelHeight > 0 ? pixelHeight : display.height
         config.showsCursor = false
