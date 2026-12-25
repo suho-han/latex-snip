@@ -155,7 +155,7 @@ Accent **removal** strips marks the picture does not show. The other direction i
 
 1. the reading claims **no accent at all** (a case the removal step already handled is left alone)
 2. the number of symbols in the reading equals the number of column blobs in the picture (the mark's own column is not counted — on an italic `x` the tilde may sit to the left)
-3. every mark shape is recognised: a one-row bar = `\bar`, a wave with unequal heights = `\tilde`, a peak in the middle = `\hat`, an arrow with a filled row = `\vec`. Dots (`\dot`) are excluded because they cannot be told apart from a prime
+3. every mark shape is recognised **by proportion, not by pixel count** (the same `\bar` is 1 px tall at 10 pt and 2 px at 18 pt): a filled bar at least 5 times wider than tall = `\bar`, a filled shaft with the rest of the ink on the right = `\vec`, and otherwise the height of the ink per column is correlated with a `∧` curve (`\hat`) and a `~` curve (`\tilde`). `\check`, `\breve`, `\acute` and `\grave` match neither. Dots (`\dot`) are excluded because they cannot be told apart from a prime
 4. the target symbol is a single ASCII letter with no subscript after it
 
 Measured: `accent-tilde` dark 0/5 → **5/5**, small 0/5 → **5/5** (paper already passed).
@@ -241,7 +241,7 @@ Measured: `bold-sub` 0/10 → **10/10**, `bold-mixed` (`\mathbf{W}_q\mathbf{h}_t
 
 Reading `\hat{\mathbf{y}}` 10 times gives `\hat{\mathbf{\dot{y}}}` 7 times — the picture has no dot. An accent is a small blob floating above a glyph, so it can be counted.
 
-1. `\hat/\bar/\tilde/\vec` count as **wide** marks, `\dot/\ddot/\acute/\grave` as **dots**
+1. `\hat/\bar/\tilde/\vec/\check/\breve` count as **wide** marks, `\dot/\ddot/\acute/\grave` as **dots**
 2. The picture's marks above glyphs (a small component overlapping the body glyph horizontally) are counted in the same two classes
 3. Only when the reading claims **more** marks than the picture shows is the inner accent stripped (`\dot{y}` → `y`). The reverse (adding) is never done
 

@@ -94,9 +94,9 @@ public enum AccentAdd {
         guard !letters.isEmpty else { return ["no letters"] }
         let heights = letters.map { $0.height }.sorted()
         let main = heights[min(heights.count - 1, (heights.count * 3) / 4)]
-        let limit = max(4, main / 3)
+        let limit = markHeightLimit(main)
         var lines = ["main=\(main) limit=\(limit)"]
-        for candidate in components where candidate.height <= limit && candidate.width <= main {
+        for candidate in components where candidate.height <= limit && candidate.width <= main * 3 / 2 {
             let inside = letters.contains { $0.x0 <= candidate.x0 && $0.x1 >= candidate.x1
                 && $0.y0 <= candidate.y0 && $0.y1 >= candidate.y1 && $0.height > candidate.height }
             let above = letters.contains { letter in
@@ -121,10 +121,10 @@ public enum AccentAdd {
         guard !letters.isEmpty else { return nil }
         let heights = letters.map { $0.height }.sorted()
         let main = heights[min(heights.count - 1, (heights.count * 3) / 4)]
-        let limit = max(4, main / 3)
+        let limit = markHeightLimit(main)
         var found: [(Component, Mark)] = []
         for candidate in components where candidate.height <= limit
-            && candidate.width <= main && candidate.width >= 5 && candidate.height >= 2 {
+            && candidate.width <= main * 3 / 2 && candidate.width >= 5 {
             // strictly above: a speck *inside* a letter's box is not a mark, and
             // neither is a fragment that some larger component already covers
             let inside = letters.contains { $0.x0 <= candidate.x0 && $0.x1 >= candidate.x1
@@ -136,53 +136,90 @@ public enum AccentAdd {
                     && letter.height >= candidate.height * 2
             }
             guard above else { continue }
+            // the dot of an `i` grows past 5 px on large text; it is not a mark
+            // this step restores, whatever its size
+            if candidate.width * 2 < candidate.height * 3 && candidate.density >= 0.6 { continue }
+            // ink above the candidate: a fraction bar or the lower of two stacked
+            // accents, neither of which can be put back as a single mark
+            let covered = components.contains { other in
+                other.y1 < candidate.y0 && other.x0 <= candidate.x1 && other.x1 >= candidate.x0
+            }
+            guard !covered else { return nil }
             guard let kind = shape(of: candidate) else { return nil }
+            // only an arrow is wider than the letter it sits on; a wider bar is
+            // an `\overline` over several letters
+            guard kind == .vec || candidate.width <= main else { return nil }
             found.append((candidate, kind))
         }
         return found
     }
 
-    /// 표시의 모양: 1픽셀 막대 / 물결 / 화살표 / 꺾쇠. 그 밖은 nil(모르는 모양).
+    /// 표시로 볼 최대 높이. `\vec` 의 화살촉은 글자 높이의 절반 가까이 된다(18pt 에서
+    /// 글자 20px 에 화살표 9px).
+    static func markHeightLimit(_ main: Int) -> Int { max(4, main / 2) }
+
+    /// 표시의 모양: 막대 / 화살표 / 꺾쇠 / 물결. 그 밖은 nil(모르는 모양).
     ///
-    /// 막대와 화살표는 채워진 행의 유무로 갈린다. 2~4행짜리 표시는 잉크가 위아래로
-    /// 몇 픽셀뿐이라 윤곽이 거의 평평하다. 그래서 **양 끝 높이가 다르면 물결**(물결은
-    /// 쪽이 올라가고 다른 쪽이 내려간다)`, **가운데가 가장 높으면 꺾쇠**로 본다.
+    /// 픽셀 수로 자르지 않는다. 같은 `\bar` 가 10pt 에서는 1행, 18pt 에서는 2행이고
+    /// `\vec` 는 4행에서 14행까지 커진다. 그래서 크기와 무관한 비율로만 가른다:
+    ///
+    /// - 막대: 모든 행이 채워져 있고 너비가 높이의 5배 이상
+    /// - 화살표: 채워진 행(축)이 이어져 있고 나머지 잉크(화살촉)는 오른쪽 절반에 몰려 있음
+    /// - 꺾쇠·물결: 열마다 잉크의 중심 높이를 재서 `∧`·`~` 곡선과의 상관을 본다
+    ///
+    /// 실측(TeX, 8~30pt): 꺾쇠는 자기 곡선과 0.85 이상, `\check`·`\breve` 는 음수,
+    /// `\acute`·`\grave` 는 0.26 이하. 물결은 0.54 이상이고 나머지는 0.33 이하.
     static func shape(of component: Component) -> Mark? {
         let height = component.height
         let width = component.width
-        guard width >= 5, height <= 5 else { return nil }
-        var filledRows = 0
-        for y in component.y0...component.y1 {
-            var rowInk = 0
-            for x in component.x0...component.x1 where component.mask[y * component.strideX + x] {
-                rowInk += 1
+        guard width >= 5 else { return nil }
+        func inked(_ x: Int, _ y: Int) -> Bool {
+            component.mask[(component.y0 + y) * component.strideX + component.x0 + x]
+        }
+        let shaft = (0..<height).filter { y in
+            (0..<width).filter { inked($0, y) }.count * 10 >= width * 9
+        }
+        if shaft.count == height { return width >= height * 5 ? .bar : nil }
+        guard width * 2 >= height * 3 else { return nil }
+
+        if let first = shaft.first, let last = shaft.last {
+            guard height >= 3, width >= 8, last - first == shaft.count - 1,
+                  shaft.count * 2 <= height + 1 else { return nil }
+            var head = 0, headOnTheRight = 0
+            for y in 0..<height where y < first || y > last {
+                for x in 0..<width where inked(x, y) {
+                    head += 1
+                    if x >= width / 2 { headOnTheRight += 1 }
+                }
             }
-            if rowInk == width { filledRows += 1 }
+            return headOnTheRight * 10 >= head * 9 ? .vec : nil
         }
-        if height == 1 && width >= 6 { return .bar }
-        if filledRows >= 1 && width >= 8 { return .vec }
-        guard height >= 2 else { return nil }
-        var tops: [Int] = []
-        for x in component.x0...component.x1 {
-            tops.append(firstInkRow(component, column: x))
+
+        var profile: [Double] = []      // 열마다 잉크 중심의 높이(위가 크다)
+        for x in 0..<width {
+            let rows = (0..<height).filter { inked(x, $0) }
+            guard !rows.isEmpty else { return nil }
+            profile.append(-Double(rows.reduce(0, +)) / Double(rows.count))
         }
-        guard let leftTop = tops.first, let rightTop = tops.last, leftTop >= 0, rightTop >= 0 else {
-            return nil
-        }
-        let middle = tops[tops.count / 2]
-        guard middle >= 0 else { return nil }
-        if leftTop != rightTop { return .tilde }
-        if middle < min(leftTop, rightTop) && height >= 3 && component.density <= 0.55 {
-            return .hat
-        }
+        let positions = (0..<width).map { (Double($0) + 0.5) / Double(width) }
+        let hat = correlation(profile, positions.map { 1 - abs(2 * $0 - 1) })
+        if hat >= 0.8, height >= 3, width <= height * 3 { return .hat }
+        let tilde = correlation(profile, positions.map { -cos(3 * Double.pi * $0) })
+        if tilde >= 0.5, width * 2 >= height * 5 { return .tilde }
         return nil
     }
 
-    static func firstInkRow(_ component: Component, column: Int) -> Int {
-        for y in component.y0...component.y1 where component.mask[y * component.strideX + column] {
-            return y
+    static func correlation(_ a: [Double], _ b: [Double]) -> Double {
+        let meanA = a.reduce(0, +) / Double(a.count)
+        let meanB = b.reduce(0, +) / Double(b.count)
+        var product = 0.0, squareA = 0.0, squareB = 0.0
+        for (x, y) in zip(a, b) {
+            product += (x - meanA) * (y - meanB)
+            squareA += (x - meanA) * (x - meanA)
+            squareB += (y - meanB) * (y - meanB)
         }
-        return -1
+        let scale = (squareA * squareB).squareRoot()
+        return scale > 0 ? product / scale : 0
     }
 
     /// 8연결 성분. 악센트 판정에만 쓰는 작은 이미지라 단순 스캔으로 충분하다.
