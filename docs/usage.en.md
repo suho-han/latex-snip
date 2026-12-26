@@ -67,6 +67,8 @@ The default is `applemodel` (the Apple Intelligence model that runs on the machi
 
 With the on-device model as the only default engine, the app cannot recognise anything while Apple Intelligence is off. In that state the menu bar shows `⚠️ Apple Intelligence is required — Open Settings` and the settings window turns into the same guidance (the state comes from `SystemLanguageModel.default.isAvailable`).
 
+Recognition also waits while macOS is still downloading the model, for example right after a macOS update. The app then says the model is downloading instead of asking you to switch Apple Intelligence on, and works without a restart once the download ends.
+
 ## Recognition behaviors — what each one fixes
 
 | behavior | what it does | measured (before → after) |

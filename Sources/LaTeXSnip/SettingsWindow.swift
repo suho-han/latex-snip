@@ -772,7 +772,11 @@ final class SettingsViewController: NSViewController {
         apiKeyField.isEnabled = backend == .openai
 
         var hintText = "기본은 기기 안에서 도는 Apple 모델입니다 — 이미지가 네트워크로 나가지 않습니다."
-        if backend == .applemodel, !AppleModelStatus.isAvailable {
+        let modelState = AppleModelStatus.state
+        if backend == .applemodel, modelState == .downloading {
+            hintText = "Apple Intelligence 모델을 받는 중이라 아직 인식할 수 없습니다. 다운로드가 끝나면 바로 동작합니다. 진행 상황은 시스템 설정 > Apple Intelligence 및 Siri 에서 볼 수 있습니다."
+            engineHint.textColor = Brand.warn
+        } else if backend == .applemodel, modelState == .off {
             hintText = "⚠️ Apple Intelligence가 꺼져 있어 온디바이스 인식이 동작하지 않습니다. 시스템 설정 > Apple Intelligence 및 Siri 에서 켜거나 다른 엔진을 고르세요. (" + AppleModelStatus.detail + ")"
             engineHint.textColor = Brand.warn
         } else if backend.usesExternalService {
