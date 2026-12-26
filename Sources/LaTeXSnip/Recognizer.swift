@@ -246,6 +246,9 @@ public struct AppleOnDeviceRecognizer: LatexRecognizing {
         let model = SystemLanguageModel(useCase: .general,
                                         guardrails: .permissiveContentTransformations)
         guard model.isAvailable else {
+            if AppleModelStatus.state(for: model.availability) == .downloading {
+                throw RecognizerError.notConfigured("Apple Intelligence 모델을 다운로드하는 중입니다. 끝나면 바로 인식할 수 있습니다.")
+            }
             throw RecognizerError.notConfigured("Apple Intelligence 모델을 사용할 수 없습니다 (시스템 설정 > Apple Intelligence 확인): \(model.availability)")
         }
 

@@ -170,10 +170,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                                         trailing: "P",
                                         onActivate: { [weak self] in self?.previewLastAction() }))
         }
-        if let hint = AppleModelStatus.hint, settings.backend == .applemodel {
-            result.append(StatusMenuRow(title: "Apple Intelligence 꺼짐",
-                                        subtitle: hint,
-                                        style: .danger,
+        let modelState = AppleModelStatus.state
+        if let title = modelState.menuTitle, settings.backend == .applemodel {
+            result.append(StatusMenuRow(title: title,
+                                        subtitle: modelState.hint,
+                                        style: modelState == .off ? .danger : .normal,
                                         onActivate: { [weak self] in self?.openAppleIntelligenceAction() }))
         }
         if !result.isEmpty { groups.append(result) }
