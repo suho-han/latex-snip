@@ -14,6 +14,6 @@
     LaTeXSnip --backend applemodel|openai|codex --prompt "..."
     LaTeXSnip --recognize f.png --no-fix --no-verify --scale 1     # 이 실행에서만 보정/교차확인/배율 변경
     LaTeXSnip --ink-stats f.png | --bold-stats | --accent-stats | --upright-stats | --radical-stats | --style-stats
-    LaTeXSnip --demo-menu --snapshot m.png | --demo-settings [--advanced] --snapshot s.png | --demo-ui
+    LaTeXSnip --demo-menu --snapshot m.png | --demo-settings [--advanced] --snapshot s.png | --demo-list --snapshot l.png | --demo-ui
 
 `--recognize` 는 `verify=same|diff|off`, `tail=flipped<n>|none`, `note=`, `raw=`, `prose=` 를 stderr 로 알려줍니다.

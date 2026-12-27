@@ -142,6 +142,7 @@ public final class PreviewPanel {
 
     /// The panel's content view, used by --demo-ui to snapshot what a person sees.
     var contentView: NSView? { panel?.contentView }
+    var windowNumber: Int? { panel?.windowNumber }
 
     private var imageView = NSImageView()
     private let copyBadge = NSTextField(labelWithString: "")

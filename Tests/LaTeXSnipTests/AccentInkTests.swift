@@ -244,4 +244,35 @@ final class AccentInkTests: XCTestCase {
                                            String(repeating: "#", count: 28)], letter: (22, 22)))
         XCTAssertNil(AccentAdd.apply(latex: "x", around: image))
     }
+
+    /// A letter with a one-pixel stroke above it, `gray` as anti-aliasing leaves it.
+    private func faintBar(gray: CGFloat) -> CGImage? {
+        guard let context = CGContext(data: nil, width: 40, height: 32,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 32))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 14, y: 6, width: 12, height: 14))
+        context.setFillColor(CGColor(gray: gray, alpha: 1))
+        context.fill(CGRect(x: 15, y: 23, width: 10, height: 1))
+        return context.makeImage()
+    }
+
+    /// Captured on the MacBook Air: `\bar{x} + y` was read right and then stripped,
+    /// because the bar was a gray row lighter than the ink threshold.
+    func testKeepsABarThatAntiAliasingMadeFaint() throws {
+        for gray in [0.6, 0.75] {
+            let image = try XCTUnwrap(faintBar(gray: gray))
+            XCTAssertEqual(AccentInk.verify(latex: #"\bar{x} + y"#, around: image), #"\bar{x} + y"#, "gray \(gray)")
+            XCTAssertEqual(AccentInk.verify(latex: #"\bar{\dot{x}}"#, around: image), #"\bar{x}"#,
+                           "the invented dot still goes")
+        }
+    }
+
+    func testAnAlmostWhiteTraceIsNotAnAccent() throws {
+        let image = try XCTUnwrap(faintBar(gray: 0.93))
+        XCTAssertEqual(AccentInk.verify(latex: #"\bar{x}"#, around: image), "x")
+    }
 }

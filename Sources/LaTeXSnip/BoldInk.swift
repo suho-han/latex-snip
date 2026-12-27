@@ -56,10 +56,10 @@ public enum BoldInk {
         }
     }
 
-    static func ink(from image: CGImage) -> Ink? {
+    static func ink(from image: CGImage, darkerThan threshold: UInt8 = 128) -> Ink? {
         // polarity: a dark-mode capture is inverted here, so "dark = ink" holds
         guard let buffer = ImageInk.inkOnLight(image) else { return nil }
-        let dark = buffer.pixels.map { $0 < 128 }
+        let dark = buffer.pixels.map { $0 < threshold }
         return Ink(width: buffer.width, height: buffer.height, dark: dark)
     }
 
@@ -112,8 +112,8 @@ public enum BoldInk {
 
     /// 8-connected components: one component per glyph (a letter with a hole is
     /// still one), which is what makes "one glyph, one LaTeX symbol" workable.
-    static func glyphs(in image: CGImage) -> [Glyph] {
-        guard let ink = ink(from: image) else { return [] }
+    static func glyphs(in image: CGImage, darkerThan threshold: UInt8 = 128) -> [Glyph] {
+        guard let ink = ink(from: image, darkerThan: threshold) else { return [] }
         let source = ink
         var labels = [Int](repeating: -1, count: ink.width * ink.height)
         var found: [Glyph] = []

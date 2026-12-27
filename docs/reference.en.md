@@ -247,6 +247,8 @@ Reading `\hat{\mathbf{y}}` 10 times gives `\hat{\mathbf{\dot{y}}}` 7 times — t
 2. The picture's marks above glyphs (a small component overlapping the body glyph horizontally) are counted in the same two classes
 3. Only when the reading claims **more** marks than the picture shows is the inner accent stripped (`\dot{y}` → `y`). The reverse (adding) is never done
 
+Marks are counted at three ink levels, 128, 176 and 216, and the largest count is used. On a low-resolution capture a `\bar` or `\hat` is a faint gray stroke one pixel thick: at 128 alone it is invisible, and accents the model had read correctly were stripped (seen on real captures, 2026-12-25; Retina screens were also being captured at half resolution, now fixed). Over 720 TeX renders (18, 12 and 10 pt at 0.4–1.0×), the cases where a real accent could be stripped went from 376 to **18**.
+
 Measured: `bold-accent` 2/10 → **8/10**. The four accent cases (`accent-bar/hat/tilde/vec`) still pass the gate (40/40).
 
 Remaining limits:

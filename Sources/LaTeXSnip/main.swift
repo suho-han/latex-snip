@@ -79,6 +79,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --compose-screen <formula.png> <out.png> [--canvas WxH] [--place x,y]  캡처 테스트용 화면 합성
   LaTeXSnip --demo-overlay <formula.png> [--timeout 초]  선택 오버레이 스모크 테스트
   LaTeXSnip --demo-ui                                액션 바·미리보기 스모크 테스트
+  LaTeXSnip --demo-list --snapshot <png>             여러 수식 목록을 PNG 로 저장 (--finished)
   LaTeXSnip --demo-menu --snapshot <png>             메뉴 패널을 PNG 로 저장 (--submenu)
   LaTeXSnip --demo-settings --snapshot <png>         설정 창을 PNG 로 저장 (--advanced · --scroll-bottom · --focus <동작> · --notes-file <md>)
   LaTeXSnip --demo-first-run --snapshot <png>        첫 실행 안내 창을 PNG 로 저장 (--trusted)
@@ -494,6 +495,37 @@ if arguments.contains("--demo-menu") {
         }
         printOut("demo-menu: \(Int(Brand.Metric.menuWidth))x\(Int(height)) window=\(window.frame)" + note)
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, stay - 0.5)) { exit(0) }
+    }
+    app.run()
+}
+
+if arguments.contains("--demo-list") {
+    // 이어서 캡처한 수식 목록을 실제 패널로 띄우고 스냅샷한다(모델은 부르지 않는다).
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let screen = NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    var states: [SnipQueue.State] = [
+        .done(.init(latex: "\\vec{v} \\cdot \\vec{w}")),
+        .done(.init(latex: "\\hat{y} = \\frac{1}{n} \\sum_{i=1}^{n} \\hat{y}_{i}",
+                    note: "두 번 읽었을 때 결과가 다릅니다 — 확인 후 사용하세요")),
+        .failed("선택한 영역이 비어 있습니다. 수식이 보이는 부분을 다시 선택해 주세요."),
+    ]
+    states += arguments.contains("--finished")
+        ? [.done(.init(latex: "\\bar{x} + y"))]
+        : [.converting, .waiting]
+    let items = states.enumerated().map {
+        SnipQueue.Item(id: $0.offset, png: Data(), rect: .zero, screen: screen, state: $0.element)
+    }
+    let list = SnipListPanel()
+    list.show(items: items, copied: [arguments.contains("--finished") ? 3 : 1], on: screen, autoHideAfter: nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+        let size = list.contentView.bounds.size
+        var note = "visible=\(list.isVisible) size=\(Int(size.width))x\(Int(size.height))"
+        if let path = value(for: "--snapshot", in: arguments) {
+            note += writeViewSnapshot(list.contentView, to: path) ? " snapshot=\(path)" : " snapshot=failed"
+        }
+        printOut("demo-list: " + note)
+        exit(0)
     }
     app.run()
 }

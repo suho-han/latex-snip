@@ -11,6 +11,8 @@ public final class HUD {
 
     private init() {}
 
+    var windowNumber: Int? { panel?.windowNumber }
+
     public func show(_ text: String, spinning: Bool, near rect: CGRect?, duration: TimeInterval? = nil) {
         hideWorkItem?.cancel()
         let panel = ensurePanel()
