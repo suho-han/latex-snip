@@ -56,6 +56,11 @@ final class SettingsWindowController: NSWindowController {
         contentController = controller
     }
 
+    /// Demo harness hook (--demo-settings --engine <name>): selects, saves nothing.
+    func showEngine(_ backend: RecognizerBackend) {
+        contentController?.selectEngine(backend)
+    }
+
     /// Demo harness hook (--demo-settings --advanced).
     func showAdvancedSection() {
         contentController?.setAdvancedVisible(true)
@@ -92,10 +97,23 @@ final class SettingsWindowController: NSWindowController {
 
 final class SettingsViewController: NSViewController {
     private let settings: SettingsStore
+    private let modelStore: Pix2TextModelStore
+    private var modelObserver: NSObjectProtocol?
 
-    init(settings: SettingsStore = .shared) {
+    /// Asks the CLI at this path whether it is signed in (blocking).
+    private let codexState: (String) -> CodexLogin.State
+
+    init(settings: SettingsStore = .shared, modelStore: Pix2TextModelStore = .shared,
+         codexState: @escaping (String) -> CodexLogin.State = { CodexLogin(path: $0).state() }) {
         self.settings = settings
+        self.codexState = codexState
+        self.modelStore = modelStore
         super.init(nibName: nil, bundle: nil)
+    }
+
+    deinit {
+        if let modelObserver { NotificationCenter.default.removeObserver(modelObserver) }
+        codexPoll?.invalidate()
     }
 
     @available(*, unavailable)
@@ -104,9 +122,15 @@ final class SettingsViewController: NSViewController {
     /// Exposed so a test can exercise the same path the Save button uses.
     func saveForTesting() { save() }
 
+    /// Same as clicking the segment (tests and the snapshot harness).
+    func selectEngine(_ backend: RecognizerBackend) {
+        guard let index = RecognizerBackend.allCases.firstIndex(of: backend) else { return }
+        engineSegment.selectedIndex = index
+    }
+
     // Controls. The nested `field`/`popup` names are what the rest of the class
     // (and the tests) read values from.
-    private let engineSegment = BrandSegmented(items: ["Apple 온디바이스", "OpenAI API", "Codex CLI"])
+    private let engineSegment = BrandSegmented(items: RecognizerBackend.allCases.map(\.shortTitle))
     private let codexPathField = NSTextField()
     private let modelField = NSTextField()
     private let baseURLField = NSTextField()
@@ -135,7 +159,22 @@ final class SettingsViewController: NSViewController {
     /// ones a real check stored (so a screenshot needs no live check).
     private var demoReleaseNotes: String?
 
-    private var apiKeyRow: NSView?
+    /// Address, model and key: only the Custom API engine has them.
+    private var customAPIRows: [NSView] = []
+    private var modelFileRow: NSView?
+    private let modelFileLabel = NSTextField(wrappingLabelWithString: "")
+    private lazy var modelFileButton = BrandButton(title: "내려받기", weight: .secondary,
+                                                   target: self, action: #selector(modelFileAction))
+    private var codexLoginRow: NSView?
+    private let codexLoginLabel = NSTextField(wrappingLabelWithString: "")
+    private lazy var codexLoginButton = BrandButton(title: "로그인", weight: .secondary,
+                                                    target: self, action: #selector(codexLoginAction))
+    /// nil while the first answer is on its way
+    private var codexLogin: CodexLogin.State?
+    private var codexCheckRunning = false
+    private var codexPoll: Timer?
+    /// How `codex login` is started; a test swaps this.
+    var startCodexLogin: (String) throws -> Void = { try CodexLogin(path: $0).start() }
     private var advancedTitleView: NSView?
     private var advancedBodyView: NSView?
     private var advancedToggle: BrandButton?
@@ -164,6 +203,10 @@ final class SettingsViewController: NSViewController {
         Brand.enforceDark(view)
         buildUI()
         loadValues()
+        modelObserver = NotificationCenter.default.addObserver(forName: Pix2TextModelStore.didChange,
+                                                               object: modelStore, queue: .main) { [weak self] _ in
+            self?.updateFieldStates()
+        }
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -211,6 +254,22 @@ final class SettingsViewController: NSViewController {
 
     private func fieldRow(_ label: String, _ box: BrandFieldBox, stretch: Bool = true) -> NSView {
         horizontalRow(label: label, control: box, stretch: stretch)
+    }
+
+    /// What an engine still needs, with the one button that provides it.
+    private func stateRow(_ title: String, label: NSTextField, button: BrandButton) -> NSView {
+        label.font = Brand.Font.body(12)
+        label.textColor = Brand.text
+        label.isSelectable = false
+        label.maximumNumberOfLines = 3
+        label.preferredMaxLayoutWidth = 380
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let controls = NSStackView(views: [label, button])
+        controls.orientation = .horizontal
+        controls.spacing = 10
+        controls.alignment = .centerY
+        controls.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
+        return horizontalRow(label: title, control: controls, stretch: false)
     }
 
     private func sectionHeader(_ text: String) -> NSView {
@@ -349,17 +408,24 @@ final class SettingsViewController: NSViewController {
     // MARK: - UI
 
     private func buildUI() {
-        engineSegment.onSelectionChanged = { [weak self] _ in self?.updateFieldStates() }
+        engineSegment.onSelectionChanged = { [weak self] _ in
+            self?.updateFieldStates()
+            self?.checkCodexLogin()
+        }
         engineSegment.translatesAutoresizingMaskIntoConstraints = false
         engineSegment.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
         for field in [codexPathField, modelField, baseURLField, apiKeyField] {
             field.translatesAutoresizingMaskIntoConstraints = false
         }
+        // 경로를 고치면 그 실행 파일의 로그인 상태를 다시 묻는다.
+        codexPathField.target = self
+        codexPathField.action = #selector(codexPathEdited)
+        codexPathField.cell?.sendsActionOnEndEditing = true
         let codexBox = fieldBox(codexPathField, placeholder: "/opt/homebrew/bin/codex")
         let modelBox = fieldBox(modelField, placeholder: "gpt-4.1-mini")
         let baseURLBox = fieldBox(baseURLField, placeholder: "https://api.openai.com/v1")
-        let apiKeyBox = fieldBox(apiKeyField, placeholder: "sk-…")
+        let apiKeyBox = fieldBox(apiKeyField, placeholder: "sk-… (로컬 서버는 비워 두어도 됩니다)")
 
         promptArea.translatesAutoresizingMaskIntoConstraints = false
 
@@ -370,17 +436,23 @@ final class SettingsViewController: NSViewController {
         engineHint.font = Brand.Font.caption(11)
         engineHint.textColor = Brand.textFaint
         engineHint.lineBreakMode = .byWordWrapping
-        engineHint.maximumNumberOfLines = 3
-        engineHint.preferredMaxLayoutWidth = 560
+        engineHint.maximumNumberOfLines = 4
+        engineHint.preferredMaxLayoutWidth = 640
 
-        // 사용자 화면: 엔진만 고르고, OpenAI 를 고를 때만 키를 묻는다.
-        let apiKeyRowView = fieldRow("API 키", apiKeyBox)
-        apiKeyRow = apiKeyRowView
-        let engineRows: [NSView] = [
-            horizontalRow(label: "엔진", control: engineSegment),
-            apiKeyRowView,
-            engineHint,
+        // Pix2Text 는 파일 상태, Codex 는 로그인 상태: 한 줄과 버튼 하나.
+        let modelFileRowView = stateRow("모델 파일", label: modelFileLabel, button: modelFileButton)
+        modelFileRow = modelFileRowView
+        let codexLoginRowView = stateRow("로그인", label: codexLoginLabel, button: codexLoginButton)
+        codexLoginRow = codexLoginRowView
+
+        // 사용자 화면: 엔진을 고르고, 그 엔진에 필요한 칸만 보인다.
+        customAPIRows = [
+            fieldRow("주소", baseURLBox),
+            fieldRow("모델", modelBox),
+            fieldRow("API 키", apiKeyBox),
         ]
+        let engineRows: [NSView] = [horizontalRow(label: "엔진", control: engineSegment)]
+            + customAPIRows + [modelFileRowView, codexLoginRowView, engineHint]
 
         // 단축키
         let recorderHint = BrandHintLabel("칸을 클릭한 뒤 원하는 조합을 누르세요. 화면 어디서든 이 키로 캡처가 시작됩니다.")
@@ -476,13 +548,11 @@ final class SettingsViewController: NSViewController {
         ]
         advancedRows.append(contentsOf: switchRows)
         advancedRows.append(divider())
-        // 두 번째 묶음: 개발자 설정(프롬프트·경로·모델·릴리스 피드·도구).
+        // 두 번째 묶음: 개발자 설정(프롬프트·경로·릴리스 피드·도구).
         advancedRows.append(titleLabel("개발자 설정", font: Brand.Font.section(), color: Brand.textFaint))
         advancedRows.append(contentsOf: [
             horizontalRow(label: "프롬프트", control: promptArea),
             fieldRow("codex 경로", codexBox),
-            fieldRow("모델", modelBox),
-            fieldRow("Base URL", baseURLBox),
             divider(),
             feedRow,
             BrandHintLabel("고정값입니다 — 다른 피드로 시험할 때는 `LaTeXSnip --release-feed <url>` 로 실행합니다."),
@@ -724,6 +794,7 @@ final class SettingsViewController: NSViewController {
     /// Re-reads what a check wrote (summary, release notes) as the window opens.
     func refreshForDisplay() {
         updateUpdateStatus()
+        checkCodexLogin()
     }
 
     /// Persists just the update fields (the "지금 확인" button must not close
@@ -765,7 +836,11 @@ final class SettingsViewController: NSViewController {
     /// Only the fields the chosen engine actually uses stay on screen.
     private func updateFieldStates() {
         let backend = selectedBackend()
-        apiKeyRow?.isHidden = backend != .openai
+        customAPIRows.forEach { $0.isHidden = backend != .openai }
+        modelFileRow?.isHidden = backend != .pix2text
+        updateModelFileRow()
+        codexLoginRow?.isHidden = backend != .codex
+        updateCodexLoginRow()
         codexPathField.isEnabled = backend == .codex
         modelField.isEnabled = backend == .openai
         baseURLField.isEnabled = backend == .openai
@@ -776,7 +851,10 @@ final class SettingsViewController: NSViewController {
             hintText = "⚠️ Apple Intelligence가 꺼져 있어 온디바이스 인식이 동작하지 않습니다. 시스템 설정 > Apple Intelligence 및 Siri 에서 켜거나 다른 엔진을 고르세요. (" + AppleModelStatus.detail + ")"
             engineHint.textColor = Brand.warn
         } else if backend.usesExternalService {
-            hintText = "선택한 엔진은 수식 이미지를 네트워크로 보냅니다. 기본값으로 되돌리려면 위에서 Apple 온디바이스를 고르세요."
+            hintText = externalWarning(for: backend)
+            engineHint.textColor = Brand.warn
+        } else if backend == .pix2text {
+            hintText = pix2textHint()
             engineHint.textColor = Brand.textFaint
         } else {
             engineHint.textColor = Brand.textFaint
@@ -784,7 +862,154 @@ final class SettingsViewController: NSViewController {
         engineHint.stringValue = hintText
     }
 
+    private func externalWarning(for backend: RecognizerBackend) -> String {
+        backend == .codex
+            ? "⚠️ 캡처한 수식 이미지가 외부(OpenAI)로 전송될 수 있습니다."
+            : "⚠️ 캡처한 수식 이미지가 입력한 주소의 서버로 전송될 수 있습니다."
+    }
+
+    private func pix2textHint() -> String {
+        var text = "인식은 이 Mac 안에서만 합니다 — 이미지가 네트워크로 나가지 않습니다."
+        switch modelStore.state {
+        case .missing, .failed:
+            text += " 모델 파일 없이 저장하면 내려받기(\(Pix2TextModelStore.downloadSizeText))를 시작합니다."
+        case .unsupported, .downloading, .installed:
+            break
+        }
+        return text
+    }
+
+    private func updateModelFileRow() {
+        let text: String
+        var button: String?
+        switch modelStore.state {
+        case .missing:
+            text = "모델을 내려받아야 합니다 (\(Pix2TextModelStore.downloadSizeText))"
+            button = "내려받기"
+        case .downloading(let done):
+            text = "내려받는 중 \(Int(done * 100))%"
+            button = "취소"
+        case .installed:
+            text = "설치됨"
+        case .failed(let reason):
+            text = reason
+            button = "다시 시도"
+        case .unsupported:
+            text = "Apple Silicon Mac 에서만 쓸 수 있습니다"
+        }
+        show(text, button: button, in: modelFileLabel, modelFileButton)
+    }
+
+    private func show(_ text: String, button title: String?, in label: NSTextField, _ button: BrandButton) {
+        label.stringValue = text
+        button.isHidden = title == nil
+        if let title {
+            button.title = title
+            button.invalidateIntrinsicContentSize()
+            button.needsDisplay = true
+        }
+    }
+
+    // MARK: - Codex login
+
+    private func updateCodexLoginRow() {
+        let text: String
+        var button: String?
+        switch codexLogin {
+        case nil:
+            text = "확인 중…"
+        case .subscription:
+            text = "ChatGPT 계정으로 로그인됨"
+        case .other:
+            text = "ChatGPT 구독이 아닌 방식(API 키 등)으로 로그인됨"
+            button = "ChatGPT로 로그인"
+        case .loggedOut where codexPoll != nil:
+            text = "터미널과 브라우저에서 로그인을 마치면 여기에 표시됩니다"
+            button = "다시 열기"
+        case .loggedOut:
+            text = "로그인되어 있지 않습니다"
+            button = "로그인"
+        case .missing:
+            text = "Codex CLI 를 찾지 못했습니다. 설치하거나 「고급」에서 경로를 확인하세요."
+            button = "설치 방법"
+        case .failed(let reason):
+            text = "로그인 상태를 확인하지 못했습니다: " + reason
+            button = "로그인"
+        }
+        show(text, button: button, in: codexLoginLabel, codexLoginButton)
+    }
+
+    /// Only while Codex is the selected engine: nobody else needs its CLI run.
+    private func checkCodexLogin() {
+        guard selectedBackend() == .codex, !codexCheckRunning else { return }
+        codexCheckRunning = true
+        let (path, codexState) = (codexPathField.stringValue, self.codexState)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let state = codexState(path)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.codexCheckRunning = false
+                guard path == self.codexPathField.stringValue else { return self.checkCodexLogin() }
+                self.codexLogin = state
+                if state == .subscription { self.stopCodexPoll() }
+                self.updateCodexLoginRow()
+            }
+        }
+    }
+
+    @objc private func codexPathEdited() {
+        codexLogin = nil
+        updateCodexLoginRow()
+        checkCodexLogin()
+    }
+
+    /// The login finishes in another app, so the window asks until it is done.
+    private func startCodexPoll() {
+        stopCodexPoll()
+        let deadline = Date().addingTimeInterval(600)
+        codexPoll = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if Date() > deadline || self.view.window?.isVisible != true || self.selectedBackend() != .codex {
+                self.stopCodexPoll()
+                self.updateCodexLoginRow()
+            } else {
+                self.checkCodexLogin()
+            }
+        }
+    }
+
+    private func stopCodexPoll() {
+        codexPoll?.invalidate()
+        codexPoll = nil
+    }
+
+    @objc private func codexLoginAction() {
+        if codexLogin == .missing {
+            openURL(CodexLogin.installGuide)
+            return
+        }
+        do {
+            try startCodexLogin(codexPathField.stringValue)
+            startCodexPoll()
+            updateCodexLoginRow()
+        } catch {
+            codexLogin = .failed(error.localizedDescription)
+            updateCodexLoginRow()
+        }
+    }
+
+    /// The path the login button takes (tests).
+    func codexLoginForTesting() { codexLoginAction() }
+
     // MARK: - Actions
+
+    @objc private func modelFileAction() {
+        if case .downloading = modelStore.state {
+            modelStore.cancelDownload()
+        } else {
+            modelStore.startDownload()
+        }
+    }
 
     @objc private func save() {
         let index = max(0, min(engineSegment.selectedIndex, RecognizerBackend.allCases.count - 1))
@@ -797,6 +1022,7 @@ final class SettingsViewController: NSViewController {
         settings.hotKeyCode = recorder.keyCode
         settings.hotKeyModifiers = recorder.modifiers
         saveUpdateFields()
+        if settings.backend == .pix2text { modelStore.startDownload() }
         NotificationCenter.default.post(name: .latexSnipHotKeyChanged, object: nil)
         Log.shared.write("settings saved: backend=\(settings.backend.rawValue) hotkey=\(HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers)) update-auto-check=\(settings.updateAutoCheck) update-auto-apply=\(settings.updateAutoApply) interval=\(settings.updateIntervalMinutes)m")
         updateStatus()

@@ -21,7 +21,14 @@ public enum RecognizerError: LocalizedError {
 
 public protocol LatexRecognizing {
     var displayName: String { get }
+    /// One read of the crop as captured is the whole job. The re-reads and
+    /// repairs of `SnipPipeline` were measured on the Apple model.
+    var readsOnce: Bool { get }
     func recognize(png: Data) async throws -> String
+}
+
+public extension LatexRecognizing {
+    var readsOnce: Bool { false }
 }
 
 public enum RecognizerFactory {
@@ -29,6 +36,8 @@ public enum RecognizerFactory {
         switch settings.backend {
         case .applemodel:
             return AppleOnDeviceRecognizer(prompt: settings.prompt)
+        case .pix2text:
+            return Pix2TextRecognizer()
         case .codex:
             return CodexCLIRecognizer(codexPath: settings.codexPath, prompt: settings.prompt)
         case .openai:
@@ -84,14 +93,7 @@ public struct CodexCLIRecognizer: LatexRecognizing {
             "-i", imageURL.path,
             "-",
         ]
-        var environment = ProcessInfo.processInfo.environment
-        let searchPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        if let existing = environment["PATH"], !existing.isEmpty {
-            environment["PATH"] = searchPath + ":" + existing
-        } else {
-            environment["PATH"] = searchPath
-        }
-        process.environment = environment
+        process.environment = CodexLogin.environment()
         process.currentDirectoryURL = work
         process.standardOutput = logHandle
         process.standardError = logHandle
@@ -144,6 +146,9 @@ public struct CodexCLIRecognizer: LatexRecognizing {
             throw RecognizerError.failed("codex 응답 시간 초과 (\(Int(timeout))초)")
         }
         if process.terminationStatus != 0 {
+            if CodexLogin(path: codexPath).state() == .loggedOut {
+                throw RecognizerError.notConfigured("Codex 로그인이 필요합니다. 설정 ▸ 인식 엔진에서 「로그인」을 누르세요.")
+            }
             let tail = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
             throw RecognizerError.failed("codex 종료 코드 \(process.terminationStatus): " + tail.suffix(600))
         }
@@ -152,13 +157,18 @@ public struct CodexCLIRecognizer: LatexRecognizing {
 
 // MARK: - OpenAI-compatible chat completions (vision)
 
+/// "Custom API" in the app: OpenAI itself or any server that speaks the same
+/// chat-completions protocol, including one running on this Mac.
 public struct OpenAIVisionRecognizer: LatexRecognizing {
     public let baseURL: String
     public let apiKey: String
     public let model: String
     public let prompt: String
+    /// A test swaps in a session with a stub protocol.
+    var session: URLSession = .shared
 
-    public var displayName: String { "openai:\(model)" }
+    /// Goes to the log, so neither the key nor the address belongs in it.
+    public var displayName: String { "custom-api:\(model)" }
 
     public init(baseURL: String, apiKey: String, model: String, prompt: String) {
         self.baseURL = baseURL
@@ -167,18 +177,50 @@ public struct OpenAIVisionRecognizer: LatexRecognizing {
         self.prompt = prompt
     }
 
-    public func recognize(png: Data) async throws -> String {
-        guard !apiKey.isEmpty else {
-            throw RecognizerError.notConfigured("OpenAI API 키가 비어 있습니다. 설정에서 입력하세요.")
+    /// The chat-completions URL for an address typed with or without that path.
+    static func endpoint(for address: String) throws -> URL {
+        var trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw RecognizerError.notConfigured("Custom API 주소가 비어 있습니다. 설정에서 입력하세요.")
         }
-        var trimmed = baseURL.trimmingCharacters(in: .whitespaces)
-        if trimmed.hasSuffix("/") { trimmed.removeLast() }
-        guard let url = URL(string: trimmed + "/chat/completions") else {
-            throw RecognizerError.notConfigured("잘못된 base URL: \(baseURL)")
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard var parts = URLComponents(string: trimmed),
+              let scheme = parts.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = parts.host?.lowercased(), !host.isEmpty else {
+            throw RecognizerError.notConfigured("Custom API 주소가 올바르지 않습니다. https://api.openai.com/v1 처럼 http(s) 와 서버 이름까지 입력하세요.")
+        }
+        // Plain http would put the key and the picture on the wire in clear text.
+        guard scheme == "https" || isLocal(host: host) else {
+            throw RecognizerError.notConfigured("http 주소는 이 Mac 이나 로컬 네트워크(localhost, 127.0.0.1, ::1, *.local)에만 쓸 수 있습니다. 그 밖의 서버는 https 로 입력하세요.")
+        }
+        var path = parts.percentEncodedPath
+        while path.hasSuffix("/") { path.removeLast() }
+        if !path.hasSuffix("/chat/completions") { path += "/chat/completions" }
+        parts.percentEncodedPath = path
+        guard let url = parts.url else {
+            throw RecognizerError.notConfigured("Custom API 주소가 올바르지 않습니다. 설정에서 확인하세요.")
+        }
+        return url
+    }
+
+    private static func isLocal(host: String) -> Bool {
+        let name = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return ["localhost", "127.0.0.1", "::1"].contains(name) || name.hasSuffix(".local")
+    }
+
+    public func recognize(png: Data) async throws -> String {
+        let url = try Self.endpoint(for: baseURL)
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Local servers need no key; OpenAI itself always does.
+        guard !key.isEmpty || url.host?.lowercased() != "api.openai.com" else {
+            throw RecognizerError.notConfigured("Custom API 키가 비어 있습니다. api.openai.com 을 쓰려면 설정에서 입력하세요.")
+        }
+        guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw RecognizerError.notConfigured("Custom API 모델 이름이 비어 있습니다. 설정에서 입력하세요.")
         }
 
-        let payload: [String: Any] = [
-            "model": model,
+        var payload: [String: Any] = [
+            "model": model.trimmingCharacters(in: .whitespacesAndNewlines),
             "temperature": 0,
             "messages": [[
                 "role": "user",
@@ -193,22 +235,31 @@ public struct OpenAIVisionRecognizer: LatexRecognizing {
         request.httpMethod = "POST"
         request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer " + apiKey, forHTTPHeaderField: "Authorization")
+        if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        var (data, response) = try await session.data(for: request)
+        // Some models accept only their default temperature.
+        if (response as? HTTPURLResponse)?.statusCode == 400,
+           String(data: data, encoding: .utf8)?.contains("temperature") == true {
+            payload["temperature"] = nil
+            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+            (data, response) = try await session.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw RecognizerError.failed("HTTP 응답을 해석할 수 없습니다.")
         }
         guard (200..<300).contains(http.statusCode) else {
-            let body = String(data: data, encoding: .utf8) ?? ""
-            throw RecognizerError.failed("HTTP \(http.statusCode): " + body.suffix(400))
+            var body = String(data: data, encoding: .utf8) ?? ""
+            // a server may echo the key back, and errors end up in the log
+            if !key.isEmpty { body = body.replacingOccurrences(of: key, with: "***") }
+            throw RecognizerError.failed("Custom API 오류 (HTTP \(http.statusCode)): " + body.suffix(400))
         }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
               let message = choices.first?["message"] as? [String: Any],
               let content = message["content"] as? String else {
-            throw RecognizerError.failed("응답 형식이 예상과 다릅니다.")
+            throw RecognizerError.failed("Custom API 응답 형식이 예상과 다릅니다.")
         }
         let latex = LatexSanitizer.sanitize(content)
         guard !latex.isEmpty else { throw RecognizerError.empty("모델이 빈 응답을 냈습니다.") }

@@ -5,9 +5,9 @@
 ## 구조
 
 <details>
-<summary>파일 목록 (Sources 51 · 테스트 26 · scripts 19)</summary>
+<summary>파일 목록 (Sources 54 · 테스트 29 · scripts 19)</summary>
 
-    Sources/LaTeXSnip/        51개 파일
+    Sources/LaTeXSnip/        54개 파일
       main.swift              CLI 진입점 + 앱 부트스트랩 + --help
       AppBootstrap.swift      메뉴 막대 아이콘, 메뉴 상태 모델, 권한 안내
       Brand.swift             자체 UI 토큰(색·타이포·패널·아이콘) + 카드/구분선
@@ -25,7 +25,10 @@
       Clipboard.swift         일반 페이스트보드 쓰기를 한 곳에서 (되읽어 확인)
       HotKey.swift            Carbon 전역 단축키
       HUD.swift               상태 버블
-      Recognizer.swift        applemodel / openai / codex 백엔드
+      Recognizer.swift        applemodel / codex / openai(Custom API) 백엔드 + pix2text 연결
+      CodexLogin.swift        Codex 로그인 상태 확인 + 터미널에서 codex login 실행
+      Pix2TextModelStore.swift Pix2Text 모델·ONNX Runtime 내려받기와 검증
+      Pix2TextRecognizer.swift Pix2Text MFR 1.5 기기 내 추론
       AppleModelStatus.swift  Apple Intelligence 가용성 판정 + 안내 문구
       AsyncDeadline.swift     모델 호출 데드라인
       Warmup.swift            시작할 때 모델 미리 데우기
@@ -59,7 +62,8 @@
       ReleaseFeed.swift       릴리스 버전 파싱 + API/Atom 피드
       ReleaseInstaller.swift  zip 내려받기 → 서명·버전·체크섬 검증 → 번들 교체
       UpdateScheduler.swift   주기 확인 타이머 + 자동 업데이트 정책
-    Tests/LaTeXSnipTests/     26개 파일 · 254개 테스트 (2개는 로컬 코퍼스 PNG 가 있을 때만)
+    Sources/COnnxRuntime/     C 타깃: ONNX Runtime 헤더 + 실행 중에 라이브러리를 여는 shim
+    Tests/LaTeXSnipTests/     29개 파일 · 291개 테스트 (5개는 로컬 코퍼스 PNG 나 `LATEXSNIP_MODEL_DIR` 의 모델이 있을 때만)
     scripts/                  build-app.sh, install.sh, release.sh, next-version.sh, publish-release.sh, regress.sh + regress.py + regress-baseline.json,
                               cask-verify.sh, make-icon.sh, make-icon.swift, make-demo-gif.swift,
                               extract-equations.swift, formula-benchmark.py, frac-benchmark.py,
@@ -71,7 +75,7 @@
 
 ## 개발
 
-    /usr/bin/xcrun swift test       # 254개
+    /usr/bin/xcrun swift test       # 291개
     ./scripts/build-app.sh && ./scripts/install.sh
     ./scripts/release.sh auto       # 빌드 → 초안 → GitHub 승인 후 공개
     ./scripts/regress.sh [--update] # 회귀 게이트(설치본으로 고정 코퍼스 실행)

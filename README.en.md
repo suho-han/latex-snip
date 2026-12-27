@@ -43,7 +43,8 @@ Other ways to install, plus how signing and permissions work, are in **[docs/ins
 - Press **⌘⇧X** and the screen freezes. **Double-click** the formula and press Enter — the result is copied to the clipboard and shown in a preview.
 - No need to wait for a conversion: keep capturing, they are read in order, and several in a row appear as a **list**. Click a formula to copy it.
 - The `∫` menu holds capture · copy/preview the last result · recent conversions · check for updates · settings · quit.
-- Recognition happens **on the machine** (Apple Intelligence). An external AI is called only when you pick one in Settings.
+- Pick the engine in Settings: **Apple Intelligence** (default) · **Pix2Text MFR 1.5** · **Codex 구독** (subscription) · **Custom API**. The first two recognise **on the machine**.
+- ⚠️ With **Codex 구독** or **Custom API** the captured formula image may be sent outside your Mac. An external AI is called only when you pick one in Settings.
 - When a result looks wrong, **Select again** in the preview retakes it on the same frozen screen.
 - The repairs are always on — the example cards in Settings ▸ **Advanced** show what each one changes.
 
@@ -65,7 +66,7 @@ Why this happens is explained in **[docs/install.en.md](docs/install.en.md)**.
 ## Limits
 
 - Formulas with two or more stacked accents, and nested fractions or scripts in large 18 pt text, can still come out wrong.
-- With Apple Intelligence switched off the app cannot recognise anything.
+- With Apple Intelligence switched off the default engine cannot recognise anything (another engine can be picked in Settings).
 - Requires macOS 14+. The screen-recording permission has to be granted by the user.
 
 The measurements and the remaining failures are in **[docs/reference.en.md](docs/reference.en.md)**.
