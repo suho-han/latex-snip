@@ -124,11 +124,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func backendShortTitle() -> String {
-        switch settings.backend {
-        case .applemodel: return "Apple 온디바이스"
-        case .openai: return "OpenAI API"
-        case .codex: return "Codex CLI"
-        }
+        settings.backend.shortTitle
     }
 
     /// The shortcut as individual key chips, in the order macOS shows them.
@@ -145,6 +141,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func menuHeader() -> StatusMenuHeader {
         var subtitle = "인식 엔진 · " + backendShortTitle()
+        if settings.backend.usesExternalService {
+            subtitle += " · 외부 전송 가능"
+        }
         if let last = SnipController.shared.lastLatex {
             subtitle = "마지막 결과 · " + last
         }
@@ -175,6 +174,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                                         subtitle: hint,
                                         style: .danger,
                                         onActivate: { [weak self] in self?.openAppleIntelligenceAction() }))
+        }
+        if settings.backend == .pix2text, let row = modelFileRow() {
+            result.append(row)
         }
         if !result.isEmpty { groups.append(result) }
 
@@ -231,6 +233,32 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return groups
     }
 
+    /// Shown while Pix2Text is chosen and its files are not there yet.
+    private func modelFileRow() -> StatusMenuRow? {
+        let store = Pix2TextModelStore.shared
+        switch store.state {
+        case .installed:
+            return nil
+        case .missing:
+            return StatusMenuRow(title: "Pix2Text 모델 내려받기",
+                                 subtitle: "내려받아야 인식됩니다 (\(Pix2TextModelStore.downloadSizeText))",
+                                 onActivate: { store.startDownload() })
+        case .failed(let reason):
+            return StatusMenuRow(title: "Pix2Text 모델 다시 내려받기",
+                                 subtitle: reason,
+                                 style: .danger,
+                                 onActivate: { store.startDownload() })
+        case .downloading(let done):
+            return StatusMenuRow(title: "Pix2Text 모델 내려받는 중 \(Int(done * 100))%",
+                                 style: .muted,
+                                 isEnabled: false)
+        case .unsupported:
+            return StatusMenuRow(title: "Pix2Text 는 Apple Silicon Mac 에서만 쓸 수 있습니다",
+                                 style: .muted,
+                                 isEnabled: false)
+        }
+    }
+
     private func copyHistory(_ index: Int) {
         let history = settings.history
         guard index >= 0, index < history.count else { return }
@@ -273,8 +301,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.hasOnboarded = true
         let trusted = ScreenCapture.isTrusted
         let shortcut = HotKeyNames.describe(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers)
-        let engine = settings.backend.title + (settings.backend == .applemodel ? " · 기기 안에서 처리" : " · 네트워크 사용")
-        let hint = AppleModelStatus.hint
+        let engine = settings.backend.title
+        let hint = settings.backend == .applemodel ? AppleModelStatus.hint : nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             FirstRunGuideWindow.present(trusted: trusted,
                                   shortcut: shortcut,

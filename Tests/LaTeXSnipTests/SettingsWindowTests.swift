@@ -219,7 +219,106 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertFalse(box.textView.isEditable)
     }
 
+    // MARK: - 인식 엔진
+
+    func testEachEngineShowsOnlyItsOwnRows() throws {
+        let controller = engineController(modelStore: modelStore())
+        for backend in RecognizerBackend.allCases + RecognizerBackend.allCases.reversed() {
+            controller.selectEngine(backend)
+            controller.view.layoutSubtreeIfNeeded()
+            for label in ["주소", "모델", "API 키"] {
+                XCTAssertEqual(shown(label, in: controller), backend == .openai, "\(label) with \(backend)")
+            }
+            XCTAssertEqual(shown("모델 파일", in: controller), backend == .pix2text, "model row with \(backend)")
+        }
+        controller.selectEngine(.openai)
+        controller.view.layoutSubtreeIfNeeded()
+        let boxes = allViews(in: controller.view).compactMap { $0 as? BrandFieldBox }
+            .filter { !$0.isHiddenOrHasHiddenAncestor }
+        XCTAssertEqual(boxes.count, 3)
+        XCTAssertTrue(boxes.allSatisfy { $0.frame.width > 300 }, "a row shown again keeps its width")
+    }
+
+    func testExternalEnginesWarnThatTheImageMayLeaveTheMac() {
+        let controller = engineController(modelStore: modelStore())
+        let expected: [RecognizerBackend: String] = [
+            .codex: "캡처한 수식 이미지가 외부(OpenAI)로 전송될 수 있습니다",
+            .openai: "캡처한 수식 이미지가 입력한 주소의 서버로 전송될 수 있습니다",
+        ]
+        for (backend, sentence) in expected {
+            controller.selectEngine(backend)
+            let warning = label(containing: sentence, in: controller)
+            XCTAssertNotNil(warning, "\(backend) warns")
+            XCTAssertTrue(warning?.stringValue.hasPrefix("⚠️") == true)
+            XCTAssertEqual(warning?.textColor, Brand.warn)
+        }
+        for backend in [RecognizerBackend.applemodel, .pix2text] {
+            controller.selectEngine(backend)
+            XCTAssertNil(label(containing: "전송될 수 있습니다", in: controller), "\(backend) stays on the Mac")
+        }
+    }
+
+    func testSelectingPix2TextDownloadsNothingUntilSaved() {
+        let store = modelStore()
+        let controller = engineController(modelStore: store)
+        controller.selectEngine(.pix2text)
+        XCTAssertEqual(store.state, .missing, "selecting the segment starts nothing")
+        XCTAssertNotNil(label(containing: "모델을 내려받아야 합니다", in: controller))
+        XCTAssertNotNil(label(containing: "저장하면 내려받기", in: controller), "said before saving")
+
+        controller.saveForTesting()
+        XCTAssertNotEqual(store.state, .missing, "saving starts the download")
+        store.cancelDownload()
+    }
+
+    func testAFailedDownloadShowsTheReasonAndARetry() async {
+        let store = modelStore { _, _ in throw RecognizerError.failed("연결이 끊겼습니다") }
+        store.startDownload()
+        await store.waitForDownload()
+        await MainActor.run {
+            let controller = engineController(modelStore: store)
+            controller.selectEngine(.pix2text)
+            XCTAssertNotNil(label(containing: "연결이 끊겼습니다", in: controller))
+            let buttons = allViews(in: controller.view).compactMap { $0 as? BrandButton }
+            XCTAssertTrue(buttons.contains { $0.title == "다시 시도" && !$0.isHiddenOrHasHiddenAncestor })
+        }
+    }
+
     // MARK: - helpers
+
+    /// A store in an empty folder whose download never reaches the network.
+    private func modelStore(fetch: @escaping Pix2TextModelStore.Fetch = { _, _ in
+        try await Task.sleep(nanoseconds: 60_000_000_000)
+        throw CancellationError()
+    }) -> Pix2TextModelStore {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("latexsnip-engine-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        return Pix2TextModelStore(directory: root.appendingPathComponent("model"), supported: true, fetch: fetch)
+    }
+
+    private func engineController(modelStore: Pix2TextModelStore,
+                                  configure: (SettingsStore) -> Void = { _ in }) -> SettingsViewController {
+        _ = NSApplication.shared
+        let suite = "latexsnip.tests." + UUID().uuidString
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(suite: suite)
+        configure(store)
+        let controller = SettingsViewController(settings: store, modelStore: modelStore)
+        controller.loadViewIfNeeded()
+        return controller
+    }
+
+    private func label(containing text: String, in controller: SettingsViewController) -> NSTextField? {
+        allViews(in: controller.view).compactMap { $0 as? NSTextField }
+            .first { $0.stringValue.contains(text) && !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// A row label that is on screen; detached rows are not in the tree at all.
+    private func shown(_ title: String, in controller: SettingsViewController) -> Bool {
+        allViews(in: controller.view).compactMap { $0 as? NSTextField }
+            .contains { $0.stringValue == title && !$0.isHiddenOrHasHiddenAncestor }
+    }
 
     private func writeFeed(tag: String, body: String) throws -> String {
         let root = URL(fileURLWithPath: NSTemporaryDirectory())

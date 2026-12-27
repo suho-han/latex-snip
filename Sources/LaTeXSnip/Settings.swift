@@ -7,28 +7,38 @@ public enum RecognizerBackend: String, CaseIterable {
 
     /// Default: Apple's on-device model. Nothing leaves the machine.
     case applemodel
-    case openai
+    /// Pix2Text MFR 1.5, run on this Mac once its files are downloaded.
+    case pix2text
     case codex
+    /// Any OpenAI-compatible endpoint. The stored name is older than the wider
+    /// meaning and stays, so saved settings keep working.
+    case openai
+
+    /// Name shown in the settings window, the menu and the first-run guide.
+    public var shortTitle: String {
+        switch self {
+        case .applemodel: return "Apple Intelligence"
+        case .pix2text: return "Pix2Text MFR 1.5"
+        case .codex: return "Codex 구독"
+        case .openai: return "Custom API"
+        }
+    }
 
     public var title: String {
-        switch self {
-        case .applemodel: return "Apple 온디바이스 모델 (기본·기기 내 AI)"
-        case .openai: return "OpenAI API (키·선택)"
-        case .codex: return "Codex CLI (구독·선택)"
-        }
+        shortTitle + (usesExternalService ? " (외부 전송 가능)" : " (기기 내 처리)")
     }
 
     /// Default engine: Apple's on-device model (no network).
     public static var defaultBackend: RecognizerBackend { .applemodel }
 
-    /// Every backend this build offers.
-    public static var allCases: [RecognizerBackend] { [.applemodel, .openai, .codex] }
+    /// Every backend this build offers, in the order the settings show them.
+    public static var allCases: [RecognizerBackend] { [.applemodel, .pix2text, .codex, .openai] }
 
     /// External AI calls are opt-in only.
     public var usesExternalService: Bool {
         switch self {
-        case .applemodel: return false
-        case .openai, .codex: return true
+        case .applemodel, .pix2text: return false
+        case .codex, .openai: return true
         }
     }
 }

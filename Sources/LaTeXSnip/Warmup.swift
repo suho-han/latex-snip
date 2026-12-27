@@ -31,8 +31,7 @@ public enum Warmup {
     /// the model is not available (nothing to warm).
     @discardableResult
     public static func run(recognizer: LatexRecognizing) async -> Double? {
-        guard AppleModelStatus.isAvailable,
-              let image = sampleImage(),
+        guard let image = sampleImage(),
               let png = try? ImageTools.png(image) else { return nil }
         let started = Date()
         _ = try? await recognizer.recognize(png: png)
@@ -41,9 +40,19 @@ public enum Warmup {
         return elapsed
     }
 
+    /// Only the engines that load a model on this Mac: warming an external one
+    /// would send a picture (and spend the user's quota) at every launch.
+    static func canWarm(_ backend: RecognizerBackend) -> Bool {
+        switch backend {
+        case .applemodel: return AppleModelStatus.isAvailable
+        case .pix2text: return Pix2TextModelStore.shared.isInstalled
+        case .codex, .openai: return false
+        }
+    }
+
     /// Fire-and-forget warmup used at launch.
     public static func schedule(settings: SettingsStore) {
-        guard settings.warmupModel, AppleModelStatus.isAvailable else { return }
+        guard settings.warmupModel, canWarm(settings.backend) else { return }
         let recognizer = RecognizerFactory.make(settings: settings)
         Task.detached(priority: .utility) {
             _ = await run(recognizer: recognizer)

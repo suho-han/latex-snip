@@ -229,10 +229,11 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(reopened.hotKeyModifiers, 512)
     }
 
-    func testOnDeviceIsTheDefaultAndOnlyNetworkFreeBackend() {
+    func testOnDeviceIsTheDefaultAndTwoBackendsAreNetworkFree() {
         let store = scratchStore()
         XCTAssertEqual(store.backend, RecognizerBackend.defaultBackend)
         XCTAssertFalse(store.backend.usesExternalService)
+        XCTAssertFalse(RecognizerBackend.pix2text.usesExternalService)
         XCTAssertTrue(RecognizerBackend.codex.usesExternalService)
         XCTAssertTrue(RecognizerBackend.openai.usesExternalService)
         XCTAssertEqual(RecognizerBackend.allCases.first, RecognizerBackend.defaultBackend)

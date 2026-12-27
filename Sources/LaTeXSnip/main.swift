@@ -53,7 +53,7 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip                      메뉴 막대 앱으로 실행 (단축키 ⌘⇧X, 설정에서 변경 가능)
   LaTeXSnip --recognize <png>    이미지 파일을 LaTeX로 변환해 표준출력 (--copy 로 클립보드 복사)
   LaTeXSnip --capture <png>      화면을 캡처해 PNG로 저장 (--display <id>)
-  LaTeXSnip --backend <name> [--prompt "…"]     applemodel | codex | openai (일회성 override, 기본은 온디바이스)
+  LaTeXSnip --backend <name> [--prompt "…"]     applemodel | pix2text | codex | openai (일회성 override, 기본은 applemodel)
   LaTeXSnip --no-fix           근호 범위 자동 교정 끄기 (이 실행에만)
   LaTeXSnip --no-upright-fix   \\mathrm 복구 끄기 (이 실행에만)
   LaTeXSnip --no-verify        두 번째 읽기(교차 확인) 끄기 (이 실행에만)
@@ -81,13 +81,14 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --demo-ui                                액션 바·미리보기 스모크 테스트
   LaTeXSnip --demo-list --snapshot <png>             여러 수식 목록을 PNG 로 저장 (--finished)
   LaTeXSnip --demo-menu --snapshot <png>             메뉴 패널을 PNG 로 저장 (--submenu)
-  LaTeXSnip --demo-settings --snapshot <png>         설정 창을 PNG 로 저장 (--advanced · --scroll-bottom · --focus <동작> · --notes-file <md>)
+  LaTeXSnip --demo-settings --snapshot <png>         설정 창을 PNG 로 저장 (--advanced · --scroll-bottom · --focus <동작> · --notes-file <md> · --engine <name>)
   LaTeXSnip --demo-first-run --snapshot <png>        첫 실행 안내 창을 PNG 로 저장 (--trusted)
   LaTeXSnip --demo-permission-help --snapshot <png>  권한 도우미 창을 PNG 로 저장
   LaTeXSnip --render <out.png> --latex "<latex>"     미리보기 렌더러
   LaTeXSnip --recognize <png> [--scale N]            한 장만 인식해 LaTeX 출력
   LaTeXSnip --upscale <png> [--scale N] [--out p]    모델에 보낼 확대본만 저장 (데모용)
   LaTeXSnip --backends         이 빌드가 제공하는 엔진 목록
+  LaTeXSnip --download-model   Pix2Text MFR 1.5 모델 내려받기 (설치되면 exit 0)
   LaTeXSnip --update-check     공개 릴리스 피드에 새 버전이 있는지 확인 (--json: 기계용 출력)
   LaTeXSnip --update-apply     릴리스 zip 내려받기 → 서명·버전 검증 → 설치 → 재실행
   LaTeXSnip --release-feed <url>  업데이트 확인에 쓸 피드 (파일 경로나 http 주소)
@@ -97,6 +98,9 @@ LaTeXSnip — 화면의 수식을 LaTeX로 바꿔 클립보드에 복사합니�
   LaTeXSnip --selftest         내장 셀프테스트 (exit 0/1)
   LaTeXSnip --version
   LaTeXSnip --help
+
+환경 변수:
+  LATEXSNIP_MODEL_DIR          Pix2Text 모델 폴더 바꾸기
 """
 
 func value(for flag: String, in args: [String]) -> String? {
@@ -380,6 +384,33 @@ if arguments.contains("--backends") {
     exit(0)
 }
 
+if arguments.contains("--download-model") {
+    let store = Pix2TextModelStore.shared
+    store.startDownload()
+    var printed = -10
+    // polled: the store's notifications need the main run loop, which is here
+    while case .downloading(let done) = store.state {
+        let step = Int(done * 10) * 10
+        if step > printed {
+            printErr("[latexsnip] download \(step)%")
+            printed = step
+        }
+        Thread.sleep(forTimeInterval: 0.2)
+    }
+    switch store.state {
+    case .installed:
+        printErr("[latexsnip] model installed: \(store.directory.path)")
+        exit(0)
+    case .unsupported:
+        printErr("Pix2Text 는 Apple Silicon Mac 에서만 쓸 수 있습니다")
+    case .failed(let reason):
+        printErr("내려받기 실패: " + reason)
+    case .missing, .downloading:
+        printErr("모델을 설치하지 못했습니다")
+    }
+    exit(1)
+}
+
 if arguments.contains("--selftest") {
     exit(SelfTest.run() ? 0 : 1)
 }
@@ -393,6 +424,13 @@ if arguments.contains("--demo-settings") {
     app.setActivationPolicy(.accessory)
     let controller = SettingsWindowController()
     controller.showWindow(nil)
+    if let name = value(for: "--engine", in: arguments) {
+        guard let engine = RecognizerBackend(rawValue: name) else {
+            printErr("알 수 없는 백엔드: \(name)")
+            exit(2)
+        }
+        controller.showEngine(engine)
+    }
     Timer.scheduledTimer(withTimeInterval: 1.0, repeats: false) { _ in
         // --advanced opens the developer section before snapshotting it.
         if arguments.contains("--advanced") {
@@ -538,7 +576,7 @@ if arguments.contains("--demo-first-run") {
     let trusted = arguments.contains("--trusted")
     let guide = FirstRunGuideWindow.present(trusted: trusted,
                                             shortcut: "\u{21E7}\u{2318}X",
-                                            engine: "Apple 온디바이스 (기기 안에서 처리, 네트워크 전송 없음)",
+                                            engine: RecognizerBackend.applemodel.title,
                                             onPermission: {})
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
         var note = "modal=\(NSApp.modalWindow == nil ? "none" : "window") visible=\(guide.isVisible) size=\(Int(guide.frame.width))x\(Int(guide.frame.height))"

@@ -91,6 +91,10 @@ public enum SnipPipeline {
             Log.shared.write("ink: blank crop, not calling the recogniser")
             throw RecognizerError.empty("선택한 영역이 비어 있습니다. 수식이 보이는 부분을 다시 선택해 주세요.")
         }
+        if recognizer.readsOnce {
+            let latex = try await recognize(png: png, recognizer: recognizer)
+            return Transcription(latex: latex, note: nil, raw: latex, alternative: nil, tailFlipped: 0)
+        }
         let scale = max(1, SettingsStore.shared.recognizeScale)
         var latex = try await read(image, scale: scale, inverted: false, recognizer: recognizer)
         if SettingsStore.shared.fracFix { latex = await fractionReading(image, scale: scale, whole: latex, recognizer: recognizer) }
