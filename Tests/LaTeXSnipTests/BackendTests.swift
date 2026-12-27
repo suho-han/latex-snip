@@ -25,4 +25,16 @@ final class BackendTests: XCTestCase {
             XCTAssertFalse(AppleModelStatus.detail.isEmpty)
         }
     }
+
+    func testDownloadingModelIsNotReportedAsSwitchedOff() throws {
+        guard #available(macOS 27.0, *) else { throw XCTSkip("macOS 27 이상에서만 확인") }
+        XCTAssertEqual(AppleModelStatus.state(for: .available), .available)
+        XCTAssertEqual(AppleModelStatus.state(for: .unavailable(.modelNotReady)), .downloading)
+        XCTAssertEqual(AppleModelStatus.state(for: .unavailable(.appleIntelligenceNotEnabled)), .off)
+        XCTAssertEqual(AppleModelStatus.state(for: .unavailable(.deviceNotEligible)), .off)
+
+        XCTAssertNil(AppleModelStatus.State.available.menuTitle)
+        XCTAssertFalse(AppleModelStatus.State.downloading.hint?.contains("켜야") ?? true)
+        XCTAssertTrue(AppleModelStatus.State.off.hint?.contains("켜야") ?? false)
+    }
 }
