@@ -423,7 +423,9 @@ public enum LatexSanitizer {
                         index = closing + 1
                         continue
                     }
-                    output += command
+                    // `\mathbf y` without braces: the space ends the command name
+                    let needsSpace = probe < characters.count && characters[probe].isLetter
+                    output += needsSpace ? command + " " : command
                     index = probe
                     continue
                 }
