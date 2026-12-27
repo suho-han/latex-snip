@@ -100,14 +100,20 @@ final class SettingsViewController: NSViewController {
     private let modelStore: Pix2TextModelStore
     private var modelObserver: NSObjectProtocol?
 
-    init(settings: SettingsStore = .shared, modelStore: Pix2TextModelStore = .shared) {
+    /// Asks the CLI at this path whether it is signed in (blocking).
+    private let codexState: (String) -> CodexLogin.State
+
+    init(settings: SettingsStore = .shared, modelStore: Pix2TextModelStore = .shared,
+         codexState: @escaping (String) -> CodexLogin.State = { CodexLogin(path: $0).state() }) {
         self.settings = settings
+        self.codexState = codexState
         self.modelStore = modelStore
         super.init(nibName: nil, bundle: nil)
     }
 
     deinit {
         if let modelObserver { NotificationCenter.default.removeObserver(modelObserver) }
+        codexPoll?.invalidate()
     }
 
     @available(*, unavailable)
@@ -159,6 +165,16 @@ final class SettingsViewController: NSViewController {
     private let modelFileLabel = NSTextField(wrappingLabelWithString: "")
     private lazy var modelFileButton = BrandButton(title: "내려받기", weight: .secondary,
                                                    target: self, action: #selector(modelFileAction))
+    private var codexLoginRow: NSView?
+    private let codexLoginLabel = NSTextField(wrappingLabelWithString: "")
+    private lazy var codexLoginButton = BrandButton(title: "로그인", weight: .secondary,
+                                                    target: self, action: #selector(codexLoginAction))
+    /// nil while the first answer is on its way
+    private var codexLogin: CodexLogin.State?
+    private var codexCheckRunning = false
+    private var codexPoll: Timer?
+    /// How `codex login` is started; a test swaps this.
+    var startCodexLogin: (String) throws -> Void = { try CodexLogin(path: $0).start() }
     private var advancedTitleView: NSView?
     private var advancedBodyView: NSView?
     private var advancedToggle: BrandButton?
@@ -392,13 +408,20 @@ final class SettingsViewController: NSViewController {
     // MARK: - UI
 
     private func buildUI() {
-        engineSegment.onSelectionChanged = { [weak self] _ in self?.updateFieldStates() }
+        engineSegment.onSelectionChanged = { [weak self] _ in
+            self?.updateFieldStates()
+            self?.checkCodexLogin()
+        }
         engineSegment.translatesAutoresizingMaskIntoConstraints = false
         engineSegment.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
         for field in [codexPathField, modelField, baseURLField, apiKeyField] {
             field.translatesAutoresizingMaskIntoConstraints = false
         }
+        // 경로를 고치면 그 실행 파일의 로그인 상태를 다시 묻는다.
+        codexPathField.target = self
+        codexPathField.action = #selector(codexPathEdited)
+        codexPathField.cell?.sendsActionOnEndEditing = true
         let codexBox = fieldBox(codexPathField, placeholder: "/opt/homebrew/bin/codex")
         let modelBox = fieldBox(modelField, placeholder: "gpt-4.1-mini")
         let baseURLBox = fieldBox(baseURLField, placeholder: "https://api.openai.com/v1")
@@ -416,9 +439,11 @@ final class SettingsViewController: NSViewController {
         engineHint.maximumNumberOfLines = 4
         engineHint.preferredMaxLayoutWidth = 640
 
-        // Pix2Text: 파일 상태 한 줄과 버튼 하나.
+        // Pix2Text 는 파일 상태, Codex 는 로그인 상태: 한 줄과 버튼 하나.
         let modelFileRowView = stateRow("모델 파일", label: modelFileLabel, button: modelFileButton)
         modelFileRow = modelFileRowView
+        let codexLoginRowView = stateRow("로그인", label: codexLoginLabel, button: codexLoginButton)
+        codexLoginRow = codexLoginRowView
 
         // 사용자 화면: 엔진을 고르고, 그 엔진에 필요한 칸만 보인다.
         customAPIRows = [
@@ -427,7 +452,7 @@ final class SettingsViewController: NSViewController {
             fieldRow("API 키", apiKeyBox),
         ]
         let engineRows: [NSView] = [horizontalRow(label: "엔진", control: engineSegment)]
-            + customAPIRows + [modelFileRowView, engineHint]
+            + customAPIRows + [modelFileRowView, codexLoginRowView, engineHint]
 
         // 단축키
         let recorderHint = BrandHintLabel("칸을 클릭한 뒤 원하는 조합을 누르세요. 화면 어디서든 이 키로 캡처가 시작됩니다.")
@@ -769,6 +794,7 @@ final class SettingsViewController: NSViewController {
     /// Re-reads what a check wrote (summary, release notes) as the window opens.
     func refreshForDisplay() {
         updateUpdateStatus()
+        checkCodexLogin()
     }
 
     /// Persists just the update fields (the "지금 확인" button must not close
@@ -813,6 +839,8 @@ final class SettingsViewController: NSViewController {
         customAPIRows.forEach { $0.isHidden = backend != .openai }
         modelFileRow?.isHidden = backend != .pix2text
         updateModelFileRow()
+        codexLoginRow?.isHidden = backend != .codex
+        updateCodexLoginRow()
         codexPathField.isEnabled = backend == .codex
         modelField.isEnabled = backend == .openai
         baseURLField.isEnabled = backend == .openai
@@ -836,7 +864,7 @@ final class SettingsViewController: NSViewController {
 
     private func externalWarning(for backend: RecognizerBackend) -> String {
         backend == .codex
-            ? "⚠️ 캡처한 수식 이미지가 외부(OpenAI)로 전송될 수 있습니다. ChatGPT/Codex 로그인을 사용합니다."
+            ? "⚠️ 캡처한 수식 이미지가 외부(OpenAI)로 전송될 수 있습니다."
             : "⚠️ 캡처한 수식 이미지가 입력한 주소의 서버로 전송될 수 있습니다."
     }
 
@@ -881,6 +909,97 @@ final class SettingsViewController: NSViewController {
             button.needsDisplay = true
         }
     }
+
+    // MARK: - Codex login
+
+    private func updateCodexLoginRow() {
+        let text: String
+        var button: String?
+        switch codexLogin {
+        case nil:
+            text = "확인 중…"
+        case .subscription:
+            text = "ChatGPT 계정으로 로그인됨"
+        case .other:
+            text = "ChatGPT 구독이 아닌 방식(API 키 등)으로 로그인됨"
+            button = "ChatGPT로 로그인"
+        case .loggedOut where codexPoll != nil:
+            text = "터미널과 브라우저에서 로그인을 마치면 여기에 표시됩니다"
+            button = "다시 열기"
+        case .loggedOut:
+            text = "로그인되어 있지 않습니다"
+            button = "로그인"
+        case .missing:
+            text = "Codex CLI 를 찾지 못했습니다. 설치하거나 「고급」에서 경로를 확인하세요."
+            button = "설치 방법"
+        case .failed(let reason):
+            text = "로그인 상태를 확인하지 못했습니다: " + reason
+            button = "로그인"
+        }
+        show(text, button: button, in: codexLoginLabel, codexLoginButton)
+    }
+
+    /// Only while Codex is the selected engine: nobody else needs its CLI run.
+    private func checkCodexLogin() {
+        guard selectedBackend() == .codex, !codexCheckRunning else { return }
+        codexCheckRunning = true
+        let (path, codexState) = (codexPathField.stringValue, self.codexState)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let state = codexState(path)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.codexCheckRunning = false
+                guard path == self.codexPathField.stringValue else { return self.checkCodexLogin() }
+                self.codexLogin = state
+                if state == .subscription { self.stopCodexPoll() }
+                self.updateCodexLoginRow()
+            }
+        }
+    }
+
+    @objc private func codexPathEdited() {
+        codexLogin = nil
+        updateCodexLoginRow()
+        checkCodexLogin()
+    }
+
+    /// The login finishes in another app, so the window asks until it is done.
+    private func startCodexPoll() {
+        stopCodexPoll()
+        let deadline = Date().addingTimeInterval(600)
+        codexPoll = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if Date() > deadline || self.view.window?.isVisible != true || self.selectedBackend() != .codex {
+                self.stopCodexPoll()
+                self.updateCodexLoginRow()
+            } else {
+                self.checkCodexLogin()
+            }
+        }
+    }
+
+    private func stopCodexPoll() {
+        codexPoll?.invalidate()
+        codexPoll = nil
+    }
+
+    @objc private func codexLoginAction() {
+        if codexLogin == .missing {
+            openURL(CodexLogin.installGuide)
+            return
+        }
+        do {
+            try startCodexLogin(codexPathField.stringValue)
+            startCodexPoll()
+            updateCodexLoginRow()
+        } catch {
+            codexLogin = .failed(error.localizedDescription)
+            updateCodexLoginRow()
+        }
+    }
+
+    /// The path the login button takes (tests).
+    func codexLoginForTesting() { codexLoginAction() }
 
     // MARK: - Actions
 

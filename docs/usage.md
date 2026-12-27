@@ -62,7 +62,7 @@
 | --- | --- | --- | --- | --- |
 | Apple Intelligence `applemodel` (**기본**) | Apple Intelligence 켜짐 (macOS 27) | 1.3~3.0초 | 없음 | **3/3** |
 | Pix2Text MFR 1.5 `pix2text` | Apple Silicon Mac, 모델 내려받기(약 160MB) | 중앙값 0.65초 | 내려받을 때만 | 어려운 수식 242장 중 오답 22장(9.1%) |
-| Codex 구독 `codex` | `codex` CLI 로그인 | 6~8초 | **이미지 전송** | **3/3** |
+| Codex 구독 `codex` | `codex` CLI 설치, 설정에서 로그인 | 6~8초 | **이미지 전송** | **3/3** |
 | Custom API `openai` | 주소·모델 (api.openai.com 은 API 키) | 2~4초 | **이미지 전송** | 미측정 (키 없음) |
 
 기본값은 `applemodel`(기기 안에서만 도는 Apple Intelligence 모델)입니다. `codex`/`openai` 는 **설정에서 직접 선택할 때만** 호출되는 외부 AI 입니다.
@@ -77,6 +77,13 @@
 - 파일 위치는 `~/Library/Application Support/LaTeXSnip/pix2text-mfr-1.5` 이고, 이 폴더를 지우면 삭제됩니다.
 - 한 번만 읽습니다. 아래 「인식 동작」의 재읽기·보정은 적용하지 않습니다(빈 크롭 게이트는 적용).
 - 선택 영역의 위아래 끝에서 잘린 본문 줄은 읽기 전에 지웁니다. 잘리지 않고 통째로 들어온 본문 줄은 남아서 수식과 함께 읽힐 수 있으니 수식만 선택하세요.
+
+### Codex 구독
+
+- 설정에서 이 엔진을 고르면 로그인 상태가 나오고, 로그인 전이면 **로그인** 버튼이 보입니다.
+- 버튼을 누르면 터미널에서 `codex login` 이 실행되고 브라우저에서 로그인을 마칩니다. 끝나면 설정 창이 상태를 바꿉니다.
+- 로그인 정보는 Codex CLI 가 관리하고 앱은 `codex login status` 로 상태만 확인합니다.
+- CLI 가 없으면 버튼이 **설치 방법** 으로 바뀝니다. 다른 곳에 설치했다면 「고급」에서 경로를 고치세요.
 
 ### Custom API
 

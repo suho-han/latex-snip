@@ -304,7 +304,8 @@ final class SettingsWindowTests: XCTestCase {
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let store = SettingsStore(suite: suite)
         configure(store)
-        let controller = SettingsViewController(settings: store, modelStore: modelStore)
+        let controller = SettingsViewController(settings: store, modelStore: modelStore,
+                                                codexState: { _ in .subscription })
         controller.loadViewIfNeeded()
         return controller
     }

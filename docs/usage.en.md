@@ -62,7 +62,7 @@ The scorer normalises two things as well — script order (`x^{t}_{i}` = `x_{i}^
 | --- | --- | --- | --- | --- |
 | Apple Intelligence `applemodel` (**default**) | Apple Intelligence on (macOS 27) | 1.3–3.0 s | none | **3/3** |
 | Pix2Text MFR 1.5 `pix2text` | Apple Silicon Mac, model download (about 160 MB) | median 0.65 s | download only | 22 of 242 hard formulas wrong (9.1%) |
-| Codex 구독 (subscription) `codex` | `codex` CLI login | 6–8 s | **sends the image** | **3/3** |
+| Codex 구독 (subscription) `codex` | `codex` CLI installed, sign in from settings | 6–8 s | **sends the image** | **3/3** |
 | Custom API `openai` | address and model (API key for api.openai.com) | 2–4 s | **sends the image** | not measured (no key) |
 
 The default is `applemodel` (the Apple Intelligence model that runs on the machine). `codex`/`openai` are external AIs called **only when you pick them in Settings**.
@@ -77,6 +77,13 @@ The default is `applemodel` (the Apple Intelligence model that runs on the machi
 - The files live in `~/Library/Application Support/LaTeXSnip/pix2text-mfr-1.5`; delete that folder to remove them.
 - It reads once. The re-reads and repairs under "Recognition behaviors" below do not apply (the blank-crop gate does).
 - A line of body text cut off at the top or bottom of the selection is blanked before reading. A whole line of text inside the selection stays and may be read as part of the formula, so select only the formula.
+
+### Codex 구독 (subscription)
+
+- Choosing this engine in settings shows whether you are signed in, with a **로그인** (sign in) button when you are not.
+- The button runs `codex login` in Terminal and you finish in the browser. The settings window then updates by itself.
+- The Codex CLI keeps the credentials; the app only checks the state with `codex login status`.
+- Without the CLI the button becomes **설치 방법** (how to install). If it is installed elsewhere, set the path under 고급 (advanced).
 
 ### Custom API
 

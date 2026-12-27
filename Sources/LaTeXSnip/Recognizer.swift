@@ -93,14 +93,7 @@ public struct CodexCLIRecognizer: LatexRecognizing {
             "-i", imageURL.path,
             "-",
         ]
-        var environment = ProcessInfo.processInfo.environment
-        let searchPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        if let existing = environment["PATH"], !existing.isEmpty {
-            environment["PATH"] = searchPath + ":" + existing
-        } else {
-            environment["PATH"] = searchPath
-        }
-        process.environment = environment
+        process.environment = CodexLogin.environment()
         process.currentDirectoryURL = work
         process.standardOutput = logHandle
         process.standardError = logHandle
@@ -153,6 +146,9 @@ public struct CodexCLIRecognizer: LatexRecognizing {
             throw RecognizerError.failed("codex 응답 시간 초과 (\(Int(timeout))초)")
         }
         if process.terminationStatus != 0 {
+            if CodexLogin(path: codexPath).state() == .loggedOut {
+                throw RecognizerError.notConfigured("Codex 로그인이 필요합니다. 설정 ▸ 인식 엔진에서 「로그인」을 누르세요.")
+            }
             let tail = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
             throw RecognizerError.failed("codex 종료 코드 \(process.terminationStatus): " + tail.suffix(600))
         }
