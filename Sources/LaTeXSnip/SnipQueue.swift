@@ -35,6 +35,8 @@ final class SnipQueue {
         let id: Int
         /// dropped once the item is read
         fileprivate(set) var png: Data
+        /// fixed when queued: a later settings change must not send it elsewhere
+        let engine: QueuedEngine
         /// where the selection was, for the single-result preview
         let rect: CGRect
         let screen: CGRect
@@ -61,7 +63,7 @@ final class SnipQueue {
     /// One item finished, before `onChange`.
     var onFinish: (Item) -> Void = { _ in }
 
-    private let convert: (Data) async throws -> Reading
+    private let convert: (Data, QueuedEngine) async throws -> Reading
     private let copy: (String) -> Bool
     private let now: () -> Date
     private var lastActivity = Date.distantPast
@@ -70,7 +72,7 @@ final class SnipQueue {
     /// one from the list while they were still converting.
     private var pickedThrough = 0
 
-    init(convert: @escaping (Data) async throws -> Reading,
+    init(convert: @escaping (Data, QueuedEngine) async throws -> Reading,
          copy: @escaping (String) -> Bool,
          now: @escaping () -> Date = { Date() }) {
         self.convert = convert
@@ -82,14 +84,14 @@ final class SnipQueue {
     var finishedLatex: [String] { items.compactMap(\.latex) }
 
     @discardableResult
-    func enqueue(png: Data, rect: CGRect, screen: CGRect) -> Int {
+    func enqueue(png: Data, engine: QueuedEngine, rect: CGRect, screen: CGRect) -> Int {
         if !hasUnfinished, now().timeIntervalSince(lastActivity) > Self.batchWindow {
             items.removeAll()
             copied = []
         }
         let id = nextID
         nextID += 1
-        items.append(Item(id: id, png: png, rect: rect, screen: screen))
+        items.append(Item(id: id, png: png, engine: engine, rect: rect, screen: screen))
         lastActivity = now()
         startNext()
         onChange()
@@ -135,10 +137,11 @@ final class SnipQueue {
         items[index].state = .converting
         let id = items[index].id
         let png = items[index].png
+        let engine = items[index].engine
         Task { @MainActor in
             let state: State
             do {
-                state = .done(try await self.convert(png))
+                state = .done(try await self.convert(png, engine))
             } catch {
                 state = .failed(error.localizedDescription)
             }

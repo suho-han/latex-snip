@@ -19,7 +19,8 @@ public final class SnipController {
     private let actionBar = SelectionActionBar()
     private let preview = PreviewPanel()
     private let list = SnipListPanel()
-    private let queue = SnipQueue(convert: SnipController.convert, copy: { Clipboard.copy($0) })
+    private let queue = SnipQueue(convert: { try await SnipController.convert(png: $0, engine: $1) },
+                                  copy: { Clipboard.copy($0) })
     private var overlay: SelectionOverlayController?
     /// The frozen screen is up, or about to be.
     private var selecting = false
@@ -150,7 +151,7 @@ public final class SnipController {
         }
         listClosed = false
         selecting = false
-        queue.enqueue(png: png, rect: rect, screen: outcome.screenFrame)
+        queue.enqueue(png: png, engine: QueuedEngine(), rect: rect, screen: outcome.screenFrame)
     }
 
     private func endSelection() {
@@ -161,8 +162,9 @@ public final class SnipController {
 
     /// One queued crop through the model. Runs off the main thread, so the
     /// hotkey and the next selection stay responsive.
-    private static func convert(png: Data) async throws -> SnipQueue.Reading {
-        let recognizer = RecognizerFactory.make()
+    static func convert(png: Data, engine: QueuedEngine,
+                        settings: SettingsStore = .shared) async throws -> SnipQueue.Reading {
+        let recognizer = engine.whenRead(settings: settings).recognizer
         let started = Date()
         do {
             let transcription = try await SnipPipeline.transcribe(png: png,
