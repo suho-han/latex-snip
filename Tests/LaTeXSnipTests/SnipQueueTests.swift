@@ -35,7 +35,7 @@ final class SnipQueueTests: XCTestCase {
     private var clock = Date(timeIntervalSince1970: 0)
     private lazy var queue: SnipQueue = {
         let model = self.model
-        return SnipQueue(convert: { try await model.convert(String(decoding: $0, as: UTF8.self)) },
+        return SnipQueue(convert: { png, _ in try await model.convert(String(decoding: png, as: UTF8.self)) },
                          copy: { [unowned self] in
                              if self.clipboardWorks { self.clipboard.append($0) }
                              return self.clipboardWorks
@@ -45,7 +45,7 @@ final class SnipQueueTests: XCTestCase {
 
     @discardableResult
     private func capture(_ name: String) -> Int {
-        queue.enqueue(png: Data(name.utf8), rect: .zero, screen: .zero)
+        queue.enqueue(png: Data(name.utf8), engine: QueuedEngine(), rect: .zero, screen: .zero)
     }
 
     private func wait(_ what: String, until condition: () -> Bool) async throws {
@@ -181,7 +181,7 @@ final class SnipQueueTests: XCTestCase {
     func testTheListShowsWhatEachCaptureIsDoing() {
         let states: [SnipQueue.State] = [.done(.init(latex: "x", note: "확인")), .failed("못 읽음"), .converting, .waiting]
         let items = states.enumerated().map {
-            SnipQueue.Item(id: $0.offset, png: Data(), rect: .zero, screen: .zero, state: $0.element)
+            SnipQueue.Item(id: $0.offset, png: Data(), engine: QueuedEngine(), rect: .zero, screen: .zero, state: $0.element)
         }
         let view = SnipListContentView()
         view.update(items: items, copied: [0])
@@ -197,7 +197,7 @@ final class SnipQueueTests: XCTestCase {
 
     func testALongListKeepsTheNewestRows() {
         let items = (0..<11).map {
-            SnipQueue.Item(id: $0, png: Data(), rect: .zero, screen: .zero, state: .waiting)
+            SnipQueue.Item(id: $0, png: Data(), engine: QueuedEngine(), rect: .zero, screen: .zero, state: .waiting)
         }
         let view = SnipListContentView()
         view.update(items: items, copied: [])

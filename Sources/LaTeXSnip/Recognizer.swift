@@ -51,6 +51,26 @@ public enum RecognizerFactory {
     }
 }
 
+/// The engine a capture was queued under. The recognisers hold their own address,
+/// key, model and prompt, so making one here fixes where the picture may go.
+struct QueuedEngine {
+    let backend: RecognizerBackend
+    let recognizer: LatexRecognizing
+
+    init(settings: SettingsStore = .shared) {
+        backend = settings.backend
+        recognizer = RecognizerFactory.make(settings: settings)
+    }
+
+    /// The engine to use when the capture's turn comes. Only a switch to on-device
+    /// is followed: it withdraws the consent to send a waiting picture out. No
+    /// other change may move the picture somewhere it was not queued for.
+    func whenRead(settings: SettingsStore = .shared) -> QueuedEngine {
+        backend.usesExternalService && !settings.backend.usesExternalService
+            ? QueuedEngine(settings: settings) : self
+    }
+}
+
 // MARK: - Codex CLI (uses an existing ChatGPT/Codex login, no API key)
 
 public struct CodexCLIRecognizer: LatexRecognizing {

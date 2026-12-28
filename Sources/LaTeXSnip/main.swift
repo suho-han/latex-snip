@@ -552,7 +552,7 @@ if arguments.contains("--demo-list") {
         ? [.done(.init(latex: "\\bar{x} + y"))]
         : [.converting, .waiting]
     let items = states.enumerated().map {
-        SnipQueue.Item(id: $0.offset, png: Data(), rect: .zero, screen: screen, state: $0.element)
+        SnipQueue.Item(id: $0.offset, png: Data(), engine: QueuedEngine(), rect: .zero, screen: screen, state: $0.element)
     }
     let list = SnipListPanel()
     list.show(items: items, copied: [arguments.contains("--finished") ? 3 : 1], on: screen, autoHideAfter: nil)
